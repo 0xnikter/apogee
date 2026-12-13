@@ -993,7 +993,8 @@ export function engine(canvas) {
         }
         const b = item.g;
         b.visible = true;
-        const here = isPlanet && target !== "deep" ? s.relative : s.offset;
+        const here =
+          !objects[target] && target !== "deep" ? s.relative : s.offset;
         const to = new V(
           ((peer.tag > s.pilotTag ? 1 : -1) * (3.66 + i * 0.67) +
             (peer.x * 0.1 - here.x) * 0.47) /
