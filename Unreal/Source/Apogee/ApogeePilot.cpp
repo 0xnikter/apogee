@@ -12,6 +12,10 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Sound/SoundBase.h"
 #include "InputCoreTypes.h"
+#include "TimerManager.h"
+#include "Engine/Engine.h"
+#include "GameFramework/GameUserSettings.h"
+#include "Misc/App.h"
 
 namespace {
 FVector UnrealPos(apo::V V){return FVector(V.x*100,V.y*100,V.z*100);}
@@ -32,6 +36,12 @@ void AApogeePilot::BeginPlay(){
     GConfig->GetInt(TEXT("Apogee"),TEXT("Ship"),Selection,GGameUserSettingsIni);
     GConfig->GetInt(TEXT("Apogee"),TEXT("Tune"),Handling,GGameUserSettingsIni);
     Paint=FMath::Clamp(Paint,0,6);Selection=FMath::Clamp(Selection,0,2);Handling=FMath::Clamp(Handling,0,3);
+    bStream=FParse::Param(FCommandLine::Get(),TEXT("ApogeeHost")) ||
+        FCString::Stristr(FCommandLine::Get(),TEXT("-PixelStreamingConnectionURL="))!=nullptr;
+    bOffscreen=FParse::Param(FCommandLine::Get(),TEXT("RenderOffscreen"));
+    GConfig->GetInt(TEXT("Apogee"),TEXT("Graphics"),Graphics,GGameUserSettingsIni);
+    Graphics=FMath::Clamp(Graphics,0,2);
+    ApplyGraphics();
     Camera=GetWorld()->SpawnActor<ACameraActor>();
     Fill=NewObject<UPointLightComponent>(Camera.Get());
     Fill->SetMobility(EComponentMobility::Movable);
@@ -65,8 +75,47 @@ void AApogeePilot::BeginPlay(){
     bClean=FParse::Param(FCommandLine::Get(),TEXT("Clean"));
     bCockpit=FParse::Param(FCommandLine::Get(),TEXT("Cockpit"));
     bReady=true;
+    int32 JoinPort=0;
+    static bool Attempted=false;
+    if(!Attempted&&GetNetMode()==NM_Standalone&&FParse::Value(FCommandLine::Get(),TEXT("-ApogeeJoinPort="),JoinPort)
+        &&JoinPort>1023&&JoinPort<65536){
+        Attempted=true;
+        FTimerHandle Pending;
+        GetWorldTimerManager().SetTimer(Pending,FTimerDelegate::CreateWeakLambda(this,[this,JoinPort](){
+            ClientTravel(FString::Printf(TEXT("127.0.0.1:%d"),JoinPort),TRAVEL_Absolute);
+        }),.6f,false);
+    }
+}
+const TCHAR* AApogeePilot::GraphicsName() const {
+    return Graphics==0?TEXT("Eco"):Graphics==1?TEXT("Balanced"):TEXT("Cinema");
+}
+void AApogeePilot::UpdateFrameLimit(){
+    if(!GEngine||GIsEditor||FApp::IsBenchmarking())return;
+    // Keep offscreen streaming interactive and avoid slowing a listen server
+    // below the snapshot rate when its owner switches apps.
+    const bool Background=!bStream&&!bOffscreen&&!FApp::HasFocus();
+    const int32 Target=Background&&GetNetMode()==NM_Standalone?15:
+        (PageId!=0||Background||Graphics==0||bStream)?30:60;
+    if(LimitApplied!=Target){GEngine->SetMaxFPS(float(Target));LimitApplied=Target;}
+}
+void AApogeePilot::ApplyGraphics(){
+    if(!GEngine||GIsEditor||FApp::IsBenchmarking())return;
+    if(UGameUserSettings* Settings=GEngine->GetGameUserSettings()){
+        const bool Eco=Graphics==0;
+        Settings->SetResolutionScaleValueEx(Eco?67.f:Graphics==1?83.f:100.f);
+        Settings->SetShadowQuality(Eco?1:2);
+        Settings->SetGlobalIlluminationQuality(Eco?1:2);
+        Settings->SetReflectionQuality(Eco?1:2);
+        Settings->SetPostProcessingQuality(Eco?1:3);
+        Settings->SetVisualEffectQuality(Eco?1:2);
+        Settings->SetFrameRateLimit(Eco||bStream?30:60);
+        Settings->ApplyNonResolutionSettings();
+        LimitApplied=-1;
+        UpdateFrameLimit();
+    }
 }
 void AApogeePilot::SaveProfile(){
+    GConfig->SetInt(TEXT("Apogee"),TEXT("Graphics"),Graphics,GGameUserSettingsIni);
     GConfig->SetInt(TEXT("Apogee"),TEXT("XP"),TotalXP,GGameUserSettingsIni);
     GConfig->SetInt(TEXT("Apogee"),TEXT("Paint"),Paint,GGameUserSettingsIni);
     GConfig->SetInt(TEXT("Apogee"),TEXT("Ship"),Selection,GGameUserSettingsIni);
@@ -176,6 +225,11 @@ void AApogeePilot::Handle(int32 Code){
     }
     else if(Code==26){Menu(5);}
     else if(Code==27){UKismetSystemLibrary::QuitGame(this,this,EQuitPreference::Quit,false);}
+    else if(Code==28){
+        Graphics=(Graphics+2)%3;
+        ApplyGraphics();SaveProfile();
+        Notice(FString(TEXT("Graphics    /    "))+GraphicsName(),1.7f);
+    }
     else if(Code==30){HostAddress.Reset();Menu(6);}
     else if(Code==31){
         TArray<FString> Parts;HostAddress.ParseIntoArray(Parts,TEXT("."),false);
@@ -192,6 +246,7 @@ void AApogeePilot::Controls(float Dt){
     if(Press(EKeys::Tab)||Press(EKeys::Escape)||Press(EKeys::Gamepad_Special_Right))Menu(PageId?0:2);
     if(Press(EKeys::M))Handle(25);
     if(Press(EKeys::H))bClean=!bClean;
+    if(Press(EKeys::P))Handle(28);
     if(Press(EKeys::V))Handle(6);
     if(Press(EKeys::C)||Press(EKeys::Gamepad_FaceButton_Right))Handle(24);
     if(Press(EKeys::L)){LookYaw=0;LookPitch=0;}
@@ -378,6 +433,25 @@ void AApogeePilot::Effects(float Dt){
         PreviousHit[i]=S.lastHit;
     }
     const float Speed=Self.v.len();
+    // A short, unobtrusive cue for a projected impact. Predict only across
+    // the next second and use the exact same colliders as the simulation.
+    Threat=FMath::Max(0.f,Threat-Dt);CueIn-=Dt;CheckIn-=Dt;
+    if(PageId||Seat<0||Self.foot||Self.dead>0||Self.guide>=0||Speed<18.f||
+            Frame.world==apo::Launch||Frame.world==apo::Station)Threat=0;
+    else if(CheckIn<=0){
+        CheckIn=.1f;
+        const float Radius=apo::radius(Frame.world);
+        const int Steps=FMath::Clamp(FMath::CeilToInt(Speed/(Radius*1.6f)),8,48);
+        for(int Step=1;Step<=Steps;++Step){
+            const auto Future=Self.p+Self.v*(float(Step)/Steps);
+            if(LocalScene.blocked(Future,Radius)||
+              (apo::surface(Frame.world)&&Self.v.z< -14&&Future.z<LocalScene.floor(Future)+apo::clearance(Frame.world))){
+                if(Threat<=0&&CueIn<=0){Tone(TEXT("Switch"),.45f,.68f);CueIn=2.5f;}
+                Threat=.21f;
+                break;
+            }
+        }
+    }
     TrailTime-=Dt;
     if(TrailTime<=0&&Speed>6&&!Self.dead&&!Self.foot&&
         (Frame.world==apo::Tide||Frame.world==apo::Launch||
@@ -402,6 +476,7 @@ void AApogeePilot::PlayerTick(float DeltaSeconds){
     Transition=FMath::Max(0.f,Transition-Dt*1.2f);
     MessageFor=FMath::Max(0.f,MessageFor-Dt);
     Controls(Dt);
+    UpdateFrameLimit();
     ElapsedSinceFrame=FMath::Min(.08f,ElapsedSinceFrame+Dt);
     for(int i=0;i<4;i++){
         const auto Old=Render[i];Render[i]=Frame.ships[i];auto& S=Render[i];

@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>APOGEE • Local flight</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/stream.css" />
+  </head>
+  <body>
+    <main>
+      <div id="view"></div>
+      <section id="join">
+        <div class="brand">
+          <svg viewBox="0 0 56 48" width="56" height="48" aria-hidden="true">
+            <path
+              fill="currentColor"
+              d="M28 0 3 45l25-13 25 13zm0 15 9 17-9-5-9 5z"
+              fill-rule="evenodd"
+            />
+          </svg>
+          APOGEE
+        </div>
+        <div class="surface">
+        <p class="eyebrow">LOCAL SESSION</p>
+        <h1 id="title">Take the controls</h1>
+        <div class="counters" aria-label="Browser presence in this room">
+          <div><strong id="players">…</strong><span>Pilots</span></div>
+          <div><strong id="watchers">…</strong><span>Watching</span></div>
+          <div><strong id="waiting">…</strong><span>Waiting</span></div>
+        </div>
+        <p id="status" role="status">Checking the Unreal client…</p>
+        <div id="choices"><button id="pilot">Fly now</button><button id="watch">Watch</button></div>
+        <button id="cancel" hidden>Cancel</button>
+        <button id="retry" hidden>Return to lobby</button>
+        <button id="play" hidden>Play stream</button>
+        </div>
+        <p class="hints">
+          <kbd>WASD</kbd> Fly &nbsp; <kbd>C</kbd> Camera &nbsp; <kbd>Tab</kbd> Menu &nbsp; <kbd>P</kbd> Graphics
+        </p>
+      </section>
+      <div id="bar" hidden>
+        <span id="role"></span>
+        <span id="roomInfo"></span>
+        <button id="audio">Enable audio</button>
+        <button id="full">Fullscreen</button>
+        <button id="leave">Leave</button>
+      </div>
+    </main>
+    <script src="/stream.js" defer></script>
+  </body>
+</html>

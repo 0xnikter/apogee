@@ -59,6 +59,17 @@ AApogeeMode::AApogeeMode(){
 }
 void AApogeeMode::BeginPlay(){
     Super::BeginPlay();
+    // In a packaged game the normal map-override URL is not consumed.
+    // The local stream host explicitly starts a listen server in the current world.
+    if(GetNetMode()==NM_Standalone && FParse::Param(FCommandLine::Get(),TEXT("ApogeeHost"))){
+        int32 Port=7798;
+        FParse::Value(FCommandLine::Get(),TEXT("-port="),Port);
+        FURL Address=GetWorld()->URL;
+        Address.Port=FMath::Clamp(Port,1024,65535);
+        if(!GetWorld()->Listen(Address)){
+            UE_LOG(LogTemp,Error,TEXT("Could not start Apogee session on port %d"),Address.Port);
+        }
+    }
     int32 Sector=UGameplayStatics::GetIntOption(OptionsString,TEXT("Sector"),apo::Orbit);
     bool Battle=UGameplayStatics::GetIntOption(OptionsString,TEXT("Battle"),0)!=0;
     FParse::Value(FCommandLine::Get(),TEXT("Sector="),Sector);
@@ -152,20 +163,22 @@ void AApogeeMode::Broadcast(){
         if(!P.IsValid())continue;
         int32 Index=Roster.seat(P->PlayerNumber),Slot=Roster.position(P->PlayerNumber);
         int32 N=Roster.count(),Size=Roster.waiting;bool Can=P->PlayerNumber==Director;
+        int32 Observers=FMath::Max(0,Members.Num()-N-Size);
         if(P->IsLocalController()){
+            P->Watching=Observers;
             P->LocalScene=Scene;
             P->Present(Sim,Index,Slot,Size,N,Can);continue;
         }
         if(SendTime>0) continue;
         TArray<uint8> Data;FMemoryWriter Ar(Data);
-        Ar<<Index<<Slot<<Size<<N<<Can;Pack(Ar,Sim);
+        Ar<<Index<<Slot<<Size<<N<<Can<<Observers;Pack(Ar,Sim);
         P->ClientSnapshot(Data);
     }
 }
 void AApogeePilot::ClientSnapshot_Implementation(const TArray<uint8>& Data){
     FMemoryReader Ar(Data);
     int32 Index=0,Slot=0,Size=0,N=0;bool Can=false;
-    Ar<<Index<<Slot<<Size<<N<<Can;
+    Ar<<Index<<Slot<<Size<<N<<Can<<Watching;
     apo::Match Net;Pack(Ar,Net);
     if(!Ar.IsError()&&Net.world>=0&&Net.world<=6)Present(Net,Index,Slot,Size,N,Can);
 }

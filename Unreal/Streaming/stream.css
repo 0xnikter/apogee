@@ -1,0 +1,188 @@
+:root {
+  color-scheme: dark;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  background: #02040a;
+  color: #ecf6ff;
+}
+* {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
+}
+body,
+main,
+#view {
+  margin: 0;
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+}
+video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+#join {
+  position:absolute;
+  inset:0;
+  --side: clamp(24px, 6vw, 118px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  height: 100%;
+  overflow: auto;
+  padding: clamp(22px,6vh,72px) var(--side);
+  gap: 1.8rem;
+  background:
+    linear-gradient(90deg, #02050b 0%, #02050b 16%, #02050bbe 35%, transparent 64%),
+    linear-gradient(0deg,#02050be0,transparent 34%),
+    url('/orbit.jpg') no-repeat calc(50% + 15vw) center / cover, #02050b;
+}
+.brand {
+  display:flex;
+  align-items:center;
+  gap:.65em;
+  font-size:clamp(1rem, 1.54vw, 1.5rem);
+  font-weight:710;
+  letter-spacing:.34em;
+}
+.brand svg { height:1.55em; width:auto; color:#98f6ec }
+.surface { width: min(100%, 30rem) }
+.eyebrow {
+  display:flex; align-items:center; gap: .75rem; margin:0;
+  color:#90f2e6; font-size:.73rem; font-weight:650; letter-spacing:.2em;
+}
+.eyebrow::before { content:""; height:2px; width:2.1rem; background:currentColor }
+h1 {
+  font-size: clamp(3rem, min(5.6vw, 10vh), 6.2rem);
+  line-height: .99;
+  font-weight: 580;
+  letter-spacing: -.045em;
+  text-wrap: balance;
+  margin: .25em 0 .45em -.04em;
+  max-width:9ch;
+}
+.counters {
+  display:flex; gap:1.5rem; border-block:1px solid #dfeeff38;
+  width:fit-content; padding: 1.08rem .4rem 1.08rem 0;
+  font-variant-numeric:tabular-nums;
+}
+.counters>div {display:grid; gap:.3em; min-width:5.25rem}
+.counters>div + div { border-left:1px solid #dfedff40; padding-left:1.5rem }
+.counters strong {font-weight:560; font-size:1.5rem}
+.counters span { color: #bdd3df; font-size:.84rem }
+#status {
+  color: #cedfe9;
+  min-height: 2.85em;
+  margin: 1.5rem 0 1.15rem;
+  max-width: 22rem;
+  text-wrap: pretty;
+  line-height: 1.42;
+  font-variant-numeric: tabular-nums;
+}
+button {
+  background:#0c1826db;
+  border:1px solid #93aec789;
+  border-radius: .46rem;
+  padding: .93rem 1.7rem;
+  color: white;
+  font: inherit;
+  font-weight: 600;
+  cursor:pointer;
+}
+#choices button { min-width:9rem }
+#pilot,#play,#retry {
+  background:#96f4e8; color:#041922; border-color:#96f4e8;
+}
+#pilot::after { content:'  →'; margin-left:1rem }
+button:disabled { opacity:.58; cursor:default }
+button:hover,
+button:focus-visible {
+  outline: 2px solid #a6efff;
+  outline-offset: 3px;
+}
+#choices,
+#bar {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+}
+.hints {
+  font-size: 0.84rem;
+  color: #b1bfcc;
+  margin: 0;
+}
+kbd {
+  padding: 0.12rem 0.35rem;
+  border: 1px solid #acbac98f;
+  border-radius: 0.28rem;
+}
+#bar {
+  position: absolute;
+  z-index: 5;
+  left: 50%;
+  transform: translateX(-50%);
+  top: 0.4rem;
+  border-radius: .65rem;
+  background: #08121fe8;
+  white-space: nowrap;
+  gap: 0.45rem;
+  padding: 0.32rem 0.42rem 0.32rem 0.9rem;
+  font-size: 0.78rem;
+  transition: opacity 0.25s;
+  opacity: 0;
+}
+#bar.visible,
+#bar:hover,
+#bar:focus-within {
+  opacity: 1;
+}
+#bar button {
+  padding: 0.44rem 0.75rem;
+  font-size: inherit;
+}
+#role {
+  color: #a8ebff;
+  margin-right: 0.3rem;
+}
+@media (max-width: 560px), (max-height: 465px) {
+  .hints {
+    display: none;
+  }
+  .eyebrow {
+    margin-top: 1.25rem;
+  }
+  #bar {
+    font-size: 0.67rem;
+  }
+}
+
+#roomInfo {color:#ced9e6; font-variant-numeric:tabular-nums; margin-right:.6em}
+@media (max-width: 700px) {
+  #roomInfo {display:none}
+  #bar button { padding: .48rem .6rem }
+  #join {
+    background:
+       linear-gradient(0deg,#02050b 12%,#02050b 52%,#02050b00 79%,#02050b66),
+       url('/orbit.jpg') no-repeat 50% -9vh / auto 58vh, #02050b;
+  }
+  .surface {padding-top: max(0px, 26vh - 60px)}
+  .counters {gap:1rem; width:100%}
+  .counters>div {flex:1; min-width:0}
+  .counters>div + div {padding-left:1rem}
+  #choices button {min-width:0; flex:1; padding-inline: .5rem}
+  #status {font-size:.92rem}
+  h1 {font-size:clamp(2.5rem,9vw,3.8rem); max-width:none}
+  .hints {display:none}
+}
+@media (max-height:610px) and (min-width:701px) {
+  #join { padding-block: 1.35rem; gap:.7rem }
+  .eyebrow,.hints {display:none}
+  .counters {padding-block:.55rem}
+  h1 { font-size:2.75rem; max-width: 100%; }
+  #status {margin:.75rem 0}
+}

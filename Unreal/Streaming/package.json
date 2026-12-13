@@ -1,0 +1,25 @@
+{
+  "name": "apogee-stream-local",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "description": "Optional Mac loopback bridge for a local Apogee Unreal client",
+  "scripts": {
+    "start": "node bridge.mjs",
+    "test": "node --test test/*.test.mjs",
+    "smoke": "node test/browser.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@epicgames-ps/lib-pixelstreamingcommon-ue5.8": "0.1.1",
+    "@epicgames-ps/lib-pixelstreamingfrontend-ue5.8": "0.1.5",
+    "@epicgames-ps/lib-pixelstreamingsignalling-ue5.8": "0.2.1",
+    "esbuild": "0.28.2",
+    "ws": "8.23.2"
+  },
+  "devDependencies": {
+    "playwright": "1.66.0"
+  }
+}

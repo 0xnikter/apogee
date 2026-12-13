@@ -27,12 +27,23 @@ A native C++ spaceflight game for Apple Silicon. Fly a rocket from the Florida c
 | B / J | Hangar or controls |
 | F / X | Scan, park, board or interact / enter a nearby orbital gateway |
 | Left click | Fire in a skirmish |
+| P | Switch graphics between Eco, Balanced and Cinema |
 | R / V | Recover during free flight or mute audio |
 | Left / right as a spectator | Follow a different pilot |
 
 Flight assist uses the direct route. It does not plan detours around obstacles. Take over near buildings or when approaching from outside the main corridor. The ISS interior uses manual movement.
 
+## Graphics and browser play
+
+Press **P** once from the default Balanced preset to enter **Eco**. The same setting appears under **Tab → Graphics**. Eco targets 30 fps with fewer effects and lighter shadows. Balanced and Cinema target 60 fps, with Cinema rendering at full window resolution. Menus are limited to 30 fps. A solo game in the background drops to 15 fps. These are frame rate caps, not guaranteed performance.
+
+An amber **Brake** warning appears if your current path leads into a solid obstacle or steep descent within the next second. Hold **Space** and steer clear. Flight assist, walking and observation do not trigger this warning.
+
+For a local browser session, quit any running game first. Open **Streaming/Stream.command** with Node.js 20 or newer installed, then select **Fly now** in the browser. The same Mac still renders the game. Use **Leave** when done. See [the streaming guide](Streaming/README.md) for advanced options.
+
 ## Playing together
+
+Select **Multiplayer** on the home screen or press **Tab → Multiplayer** in flight. The four rows show your seat, other players, bots and open seats. The game reports watching and waiting players separately. **Local game** means a solo session. **LAN match** means you are connected over a local network. In **Stream room**, the overlay at the top of the browser shows how many browser seats are actually in use. These numbers belong to different sessions from the public website.
 
 Choose **Multiplayer → Host a LAN match**. Other players on the same network open **Multiplayer → Join by IP** and enter the host's local IPv4 address. Use matching copies of the game. The listen server uses UDP 7777 by default. The host chooses the shared sector, remains in the session and can switch between exploration and skirmishes.
 
@@ -41,6 +52,11 @@ Four player seats share the same world. In a skirmish, bots take unused seats. T
 The native game uses its own sessions and a local profile. The public WebGL game has separate players and persistence. A Mac app cannot be served as a playable game by a static page. The optional Streaming folder provides a separate local browser experiment. Do not expose a test bridge or a development build directly to the internet.
 
 ## In-game views
+
+| Flight menu | Current match |
+| --- | --- |
+| ![Main menu](Frames/Home.jpg) | ![Multiplayer and human flight seats](Frames/Multiplayer.jpg) |
+
 
 | Meridian | Caldera | ISS |
 | --- | --- | --- |

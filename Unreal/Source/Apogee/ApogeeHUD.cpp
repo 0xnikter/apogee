@@ -2,6 +2,10 @@
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
+#include "Styling/CoreStyle.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Fonts/FontMeasure.h"
+#include "Rendering/SlateRenderer.h"
 #include "CanvasItem.h"
 
 namespace {
@@ -39,13 +43,22 @@ void AApogeeHUD::DrawHUD(){
     auto Box=[&](float A,float B,float C,float D,FLinearColor Color){
         DrawRect(Color,A*Scale,B*Scale,C*Scale,D*Scale);
     };
-    auto Text=[&](const FString& Str,float A,float B,float Size,FLinearColor Color=White,float Align=0.f,bool Shadow=true){
-        UFont* Font=GEngine->GetLargeFont();
-        float Width=0,Height=0;GetTextSize(Str,Width,Height,Font,1.f);
-        const float Zoom=Size*Scale/FMath::Max(1.f,Height);
-        FCanvasTextItem Item(FVector2D(FMath::RoundToFloat(A*Scale-Align*Width*Zoom),FMath::RoundToFloat(B*Scale)),FText::FromString(Str),Font,Color);
-        Item.Scale=FVector2D(Zoom,Zoom);
-        if(Shadow)Item.EnableShadow(FLinearColor(0,0,0,.7),FVector2D(1,1));
+    // Rasterize each glyph at its final pixel size. Do not enlarge a
+    // low-resolution font atlas for headings or stretch it on Retina displays.
+    const auto Measure=FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+    auto Text=[&](const FString& Str,float A,float B,float Size,FLinearColor Color=White,float Align=0.f,bool Shadow=true,int Tracking=0){
+        const auto Face=Size>=24||Tracking>0?FName(TEXT("Bold")):FName(TEXT("Regular"));
+        const float Points=FMath::Max(8.f,FMath::RoundToFloat(Size*Scale*.65f));
+        auto Font=FCoreStyle::GetDefaultFontStyle(Face,Points);
+        Font.LetterSpacing=Tracking;
+        const FVector2D Bounds=Measure->Measure(Str,Font);
+        const FVector2D At(FMath::RoundToFloat(A*Scale-Align*Bounds.X),
+            FMath::RoundToFloat((B+Size*.5f)*Scale-Bounds.Y*.5f));
+        // This canvas path needs a runtime UFont for HasValidText and
+        // cache selection even when the style uses a composite Slate font.
+        FCanvasTextItem Item(At,FText::FromString(Str),GEngine->GetLargeFont(),Color);
+        Item.SlateFontInfo=Font;
+        if(Shadow)Item.EnableShadow(FLinearColor(0,0,0,.60f),FVector2D(0,1));
         Canvas->DrawItem(Item);
     };
     auto Cycle=[&](float A,float B,float Rad,FLinearColor Color,int Steps=40){
@@ -60,9 +73,12 @@ void AApogeeHUD::DrawHUD(){
     auto Button=[&](int Code,float A,float B,float Width,float Height,FString Label,bool Primary=false,bool Selected=false){
         bool Over=MouseX>=A&&MouseX<A+Width&&MouseY>=B&&MouseY<B+Height;
         const bool Light=Over||Primary;
-        Box(A,B,Width,Height,Light?(Over?White:Cyan):Selected?FLinearColor(.025,.16,.18,.96):Slate);
-        if(Selected)Box(A,B,3,Height,Cyan);
-        Text(Label,A+18,B+(Height-22)/2,22,Light?Night:White,0,false);
+        const FLinearColor Surface=Selected?FLinearColor(.017f,.107f,.14f,.92f):FLinearColor(.007f,.014f,.024f,.87f);
+        Box(A,B,Width,Height,Light?(Over?White:Cyan):Surface);
+        if(!Light)Box(A,B+Height-1,Width,1,Shade(Paper,.22f));
+        if(Selected||Over)Box(A,B,3,Height,Cyan);
+        const float LabelSize=Width<=264?21.f:23.f;
+        Text(Label,A+20,B+(Height-LabelSize)*.5f,LabelSize,Light?Night:White,0,false,Primary?8:0);
         if(Width>200){
             Line(A+Width-28,B+Height/2-5,A+Width-23,B+Height/2,Light?Night:Cyan,2);
             Line(A+Width-23,B+Height/2,A+Width-28,B+Height/2+5,Light?Night:Cyan,2);
@@ -73,56 +89,56 @@ void AApogeeHUD::DrawHUD(){
         Line(A,B+26,A+14,B,Cyan,3);Line(A+14,B,A+28,B+26,Cyan,3);Line(A+8,B+22,A+29,B+14,White,2);
         Text(TEXT("A P O G E E"),A+47,B,27,White);
     };
-    auto Title=[&](float A,float B){
-        auto Segment=[&](int Glyph,float X0,float Y0,float X1,float Y1,FLinearColor Ink=White){
-            Line(A+Glyph*74+X0,B+Y0,A+Glyph*74+X1,B+Y1,Ink,6.1f);
-        };
-        Segment(0,0,57,27,0);Segment(0,25,0,53,57);Segment(0,13,44,55,31,Cyan);
-        Segment(1,2,57,2,0);Segment(1,0,2,41,2);Segment(1,39,2,51,13);
-        Segment(1,50,12,50,24);Segment(1,51,23,41,33);Segment(1,43,32,1,32);
-        for(int J:{2,3}){
-            Segment(J,10,2,44,2);Segment(J,9,2,1,12);Segment(J,2,11,2,46);
-            Segment(J,1,45,11,55);Segment(J,10,54,44,54);
-            Segment(J,43,55,53,45);Segment(J,52,47,52,J==2?11:29);
-            if(J==2)Segment(J,53,12,43,1);else Segment(J,55,29,30,29,Cyan);
-        }
-        for(int J:{4,5}){
-            Segment(J,0,2,51,2);Segment(J,3,1,3,55);Segment(J,0,54,51,54);
-            Segment(J,3,28,40,28);
-        }
-    };
     auto Vehicle=[&](int Model)->FString{
         static const TCHAR* Names[]={TEXT("Kestrel"),TEXT("Vesper"),TEXT("Atlas")};
         static const TCHAR* Rockets[]={TEXT("Falcon 9"),TEXT("SLS"),TEXT("Soyuz")};
         return Sector==apo::Launch?Rockets[Model]:Names[Model];
     };
-    const FString Active=FString::Printf(TEXT("%d / 4   PILOTS     %d   WAITING"),P->Active,P->Waiting);
-    const FString Profile=FString::Printf(TEXT("RANK %02d    /    %d XP"),1+P->TotalXP/500,P->TotalXP);
+    int32 Bots=0;
+    for(const auto& Craft:F.ships) if(Craft.live&&Craft.bot) ++Bots;
+    const bool Network=P->GetNetMode()!=NM_Standalone;
+    const FString Room=P->bStream?TEXT("STREAM ROOM"):Network?TEXT("LAN MATCH"):TEXT("LOCAL GAME");
+    const FString Active=FString::Printf(TEXT("%s     %d/4 %s     %d %s     %d waiting"),
+        *Room,P->Active,P->bStream?TEXT("seats"):TEXT("players"),Bots,Bots==1?TEXT("bot"):TEXT("bots"),P->Waiting);
+    const FString Profile=FString::Printf(TEXT("RANK %02d      %d XP"),1+P->TotalXP/500,P->TotalXP);
     const bool Home=P->PageId==1;
     if(P->PageId&&P->PageId!=7){
-        const float Top=Y-315,Left=78,Width=408;
+        const float Top=Y-310,Left=78,Width=420;
+        const FLinearColor Ink(.001f,.003f,.009f,1);
         for(int i=0;i<200;i++){
-            float Frac=i/200.f;
             const int From=Canvas->SizeX*i/200,To=Canvas->SizeX*(i+1)/200;
-            const float Fade=FMath::SmoothStep(.1f,Home?.63f:.76f,Frac);
-            DrawRect(Shade(Night,.965f-.95f*Fade),From,0,To-From,Canvas->SizeY);
+            const float Fade=FMath::SmoothStep(.11f,Home?.59f:.82f,i/200.f);
+            DrawRect(Shade(Ink,.947f-.92f*Fade),From,0,To-From,Canvas->SizeY);
         }
-        Box(0,0,W,13,Night);Box(0,H-13,W,13,Night);
+        for(int Band=0;Band<40;++Band){
+            const auto ShadeTop=Shade(Ink,.68f*FMath::Square(1-Band/40.f));
+            Box(0,Band*4,W,4,ShadeTop);Box(0,H-(Band+1)*4,W,4,ShadeTop);
+        }
         if(!Home)Brand(Left,43);
-        Text(Profile,W-65,44,18,Paper,1);
-        Text(Active,W-65,72,17,Cyan,1);
+        else Text(Profile,Left,53,18,Paper,0,false,76);
+        if(P->PageId!=5){
+            const float Edge=W-65;
+            Box(Edge-466,30,466,96,Shade(Ink,.82f));
+            Box(Edge-466,30,3,96,Network?Cyan:Paper);
+            Text(Room,Edge-442,43,17,Network?Cyan:Paper,0,false,90);
+            Text(P->Seat>=0?TEXT("YOU ARE FLYING"):TEXT("SPECTATING"),Edge-21,43,16,Paper,1,false,54);
+            Text(FString::Printf(TEXT("%d / 4   %s"),P->Active,P->bStream?TEXT("seats"):TEXT("players")),Edge-442,76,24,White,0,false);
+            Text(FString::Printf(TEXT("%d %s"),Bots,Bots==1?TEXT("bot"):TEXT("bots")),Edge-245,76,24,White,0,false);
+            Text(FString::Printf(TEXT("%d waiting"),P->Waiting),Edge-21,76,24,White,1,false);
+        }
         if(Home){
-            Text(TEXT("O R B I T A L      F L I G H T      S Y S T E M S"),Left+4,Top+35,16,Cyan);
-            Title(Left+5,Top+91);
-            Text(TEXT("From the launchpad to the outer frontier."),Left+4,Top+184,23,Paper);
-            Button(104,Left,Top+266,Width,68,TEXT("Start at Cape Canaveral"),true);
-            Button(1,Left,Top+345,Width,57,TEXT("Fly now"));
-            Button(2,Left,Top+411,Width,57,TEXT("Choose a destination"));
-            Button(26,Left,Top+477,Width,57,TEXT("Multiplayer"));
-            Button(3,Left,Top+546,198,54,TEXT("Hangar"));
-            Button(4,Left+210,Top+546,198,54,TEXT("Controls"));
-            Text(P->SectorName(Sector).ToUpper()+TEXT("    /    ")+Vehicle(S.model).ToUpper(),W-65,H-89,19,White,1);
-            Text(TEXT("@0xnick__"),W-65,H-59,17,Paper,1);
+            Text(TEXT("APOGEE"),Left-4,Top+32,97,White,0,false,132);
+            Box(Left+3,Top+153,51,3,Cyan);
+            Text(P->bDirector?TEXT("Choose your flight"):TEXT("Your host controls travel"),Left+72,Top+140,24,Paper,0,false);
+            Button(P->bDirector?104:1,Left,Top+223,Width,70,P->bDirector?TEXT("Start at Cape Canaveral"):TEXT("Resume flight"),true);
+            Button(26,Left,Top+305,Width,62,TEXT("Multiplayer"));
+            Button(1,Left,Top+375,Width,58,TEXT("Fly now"));
+            Button(2,Left,Top+441,Width,58,TEXT("Choose a destination"));
+            Button(3,Left,Top+507,205,56,TEXT("Hangar"));
+            Button(4,Left+215,Top+507,205,56,TEXT("Controls"));
+            Text(P->SectorName(Sector).ToUpper(),W-65,H-111,18,Cyan,1,true,90);
+            Text(Vehicle(S.model),W-65,H-86,33,White,1);
+            Text(TEXT("@0xnick__"),W*.5f,H-60,17,Paper,.5f);
         }else if(P->PageId==2){
             Text(TEXT("Navigation"),Left,Top,54);
             Text(P->bDirector?TEXT("Choose where to fly next"):TEXT("Only your host can change sectors"),Left,Top+69,23,Paper);
@@ -135,7 +151,8 @@ void AApogeeHUD::DrawHUD(){
             Button(26,Left+Width+32,Top+176,264,52,TEXT("Multiplayer"));
             Button(4,Left+Width+32,Top+235,264,52,TEXT("Controls"));
             Button(5,Left+Width+32,Top+294,264,52,TEXT("Main menu"));
-            Button(27,Left+Width+32,Top+353,264,52,TEXT("Quit"));
+            Button(28,Left+Width+32,Top+353,264,52,FString(TEXT("Graphics    /    "))+P->GraphicsName());
+            Button(27,Left+Width+32,Top+412,264,52,TEXT("Quit"));
             if(Sector!=apo::Launch&&!F.battle){
                 const float TX=W-385;
                 Box(TX-20,Top+75,338,384,Shade(Night,.74f));
@@ -175,17 +192,43 @@ void AApogeeHUD::DrawHUD(){
             Button(26,Left,Top+358,Width,58,TEXT("Back"));
         }else{
             Text(TEXT("Multiplayer"),Left,Top,53);
-            Text(Active,Left,Top+75,19,Cyan);
-            Button(7,Left,Top+122,Width,60,TEXT("Host a LAN match"),true);
-            Button(123,Left,Top+195,Width,54,TEXT("Orbital skirmish"));
-            Button(121,Left,Top+258,Width,54,TEXT("Meridian skirmish"));
-            Button(120,Left,Top+321,Width,54,TEXT("Caldera skirmish"));
-            Button(8,Left,Top+384,Width,54,P->Seat>=0||P->Position?TEXT("Spectate only"):TEXT("Join queue"));
-            Button(30,Left,Top+448,Width,54,TEXT("Join by IP"));
-            Text(TEXT("Bots fill empty seats. Pilots rotate after each round."),Left,Top+569,20,Paper);
-            Text(TEXT("Host and join on the same local network."),Left,Top+599,20,Paper);
+            Text(Network?TEXT("Your party shares this session."):TEXT("Start a local match or join a friend on Wi-Fi."),Left,Top+72,21,Paper);
+            if(!Network){
+                Button(7,Left,Top+124,Width,62,TEXT("Host a LAN match"),true);
+                Button(30,Left,Top+196,Width,56,TEXT("Join by IP"));
+            }else{
+                Button(1,Left,Top+124,Width,62,TEXT("Resume match"),true);
+                if(!P->bStream)Button(9,Left,Top+196,Width,56,P->bDirector?TEXT("End LAN match"):TEXT("Leave LAN match"));
+            }
+            if(P->bDirector){
+                Text(Network?TEXT("START A ROUND"):TEXT("PRACTICE WITH BOTS"),Left,Top+286,17,Cyan,0,false,88);
+                Button(123,Left,Top+321,Width,53,TEXT("Orbital skirmish"));
+                Button(121,Left,Top+381,Width,53,TEXT("Meridian skirmish"));
+                Button(120,Left,Top+441,Width,53,TEXT("Caldera skirmish"));
+            }
+            Button(2,Left,Top+539,Width,56,TEXT("Back to navigation"));
+            const float Panel=W-655;
+            Box(Panel,Top+22,586,573,Shade(Ink,.90f));
+            Text(Room,Panel+32,Top+52,18,Cyan,0,false,100);
+            Text(FString::Printf(TEXT("%d of 4 %s"),P->Active,P->bStream?TEXT("seats occupied"):TEXT("players flying")),Panel+30,Top+87,36);
+            for(int i=0;i<4;i++){
+                const auto& Other=F.ships[i];
+                const float Row=Top+159+i*58;
+                Box(Panel+30,Row-8,526,1,Shade(Paper,.24f));
+                const auto Color=i==P->Seat?Cyan:Other.bot&&Other.live?Amber:Paper;
+                const FString Who=Other.live?P->Callsign(i):TEXT("Empty seat");
+                const TCHAR* Role=!Other.live?TEXT("Open"):i==P->Seat?TEXT("You"):Other.bot?TEXT("Bot"):P->bStream?TEXT("Seat"):TEXT("Player");
+                Text(FString::Printf(TEXT("0%d"),i+1),Panel+33,Row+6,19,Paper);
+                Text(Who,Panel+98,Row+4,23,Other.live?White:Paper);
+                Text(Role,Panel+550,Row+4,23,Color,1);
+            }
+            Text(FString::Printf(TEXT("%d %s       %d watching       %d waiting"),Bots,Bots==1?TEXT("bot"):TEXT("bots"),P->Watching,P->Waiting),Panel+32,Top+404,22,Paper);
+            Text(P->Position?FString::Printf(TEXT("Your place in the queue     %d"),P->Position):FString(TEXT("Bots give up their seat when a player joins.")),Panel+32,Top+451,19,Paper);
+            Button(8,Panel+30,Top+508,526,56,P->Seat>=0||P->Position?TEXT("Spectate only"):TEXT("Join queue"));
         }
-        Text(Home?TEXT("ENTER    Quick flight      /      V    Audio"):TEXT("TAB    Close      /      V    Audio"),Left,H-62,17,Paper);
+        Text(Home?TEXT("ENTER    Quick flight"):TEXT("TAB    Close"),Left,H-62,18,Paper);
+        Text(FString(TEXT("P    "))+P->GraphicsName(),Left+205,H-62,18,Paper);
+        Text(P->bSilent?TEXT("V    Unmute"):TEXT("V    Mute"),Left+358,H-62,18,Paper);
         if(P->MessageFor>0)Text(P->Message,X,H-90,22,Cyan,.5);
         return;
     }
@@ -205,7 +248,7 @@ void AApogeeHUD::DrawHUD(){
     Text(P->SectorName(Sector).ToUpper(),57,45,24);
     Text(S.foot?TEXT("ON FOOT"):Vehicle(S.model).ToUpper(),57,79,17,Paper);
     Text(Profile,W-43,42,18,White,1);
-    Text(Active,W-43,69,16,Cyan,1);
+    Text(Active,W-43,69,18,Cyan,1);
     if(Watch){
         Box(X-244,30,488,83,Night);
         Text(FString::Printf(TEXT("Watching   %s"),*P->Callsign(Id)),X,39,24,White,.5);
@@ -241,6 +284,11 @@ void AApogeeHUD::DrawHUD(){
             Line(A-20,B,A-8,B,Ret,1.3);Line(A+8,B,A+20,B,Ret,1.3);
             Line(A,B-12,A,B-6,Ret,1.3);Box(A-1.6f,B-1.6f,3.2f,3.2f,Cyan);
         }
+    }
+    if(P->Threat>0&&!Watch&&!P->bMap&&!S.dead){
+        Box(X-119,Y+76,238,37,Shade(Night,.84f));
+        Line(X-119,Y+76,X+119,Y+76,Amber,2);
+        Text(TEXT("BRAKE     /     SPACE"),X,Y+82,19,Amber,.5);
     }
     if(!S.dead&&(!P->bCockpit||F.battle)){
         Box(38,H-162,265,121,Shade(Night,.7));
