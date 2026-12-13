@@ -1,0 +1,1256 @@
+#toDeck {
+  cursor: pointer;
+}
+.deck
+  :is(
+    header,
+    #preflight,
+    footer,
+    #sky,
+    #shade,
+    #radar,
+    #hideHud,
+    #hud,
+    #population
+  ) {
+  display: none !important;
+}
+.deck #flight {
+  cursor: grab;
+}
+.deck #flight:active {
+  cursor: grabbing;
+}
+#bridge:empty,
+.editing #bridge {
+  display: none;
+}
+#bridge {
+  --side: clamp(28px, 5.1vw, 160px);
+  --sp: clamp(17px, 3.8vh, 64px);
+  --pane: clamp(315px, min(30vw, 50vh), 500px);
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  font:
+    600 14px Body,
+    sans-serif;
+  --light: #becbe0;
+  --amber: #ff713d;
+}
+#bridge button,
+#bridge a,
+#bridge input {
+  pointer-events: auto;
+}
+#bridge button {
+  outline-offset: 3px;
+  white-space: nowrap;
+  touch-action: manipulation;
+}
+#bridge button:hover {
+  filter: brightness(1.23);
+}
+#bridge h2,
+#bridge small {
+  margin: 0;
+}
+#dusk {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(
+      90deg,
+      #030710ed 0%,
+      #030811bf 20%,
+      #04091438 46%,
+      transparent 62%
+    ),
+    linear-gradient(
+      0deg,
+      #02050ad9,
+      transparent 26%,
+      transparent 75%,
+      #060b165e
+    );
+}
+.topdeck,
+.insignia,
+.consolebar,
+#modes,
+#shipswitch,
+#shipswitch > div,
+#destination,
+#paints,
+.combatCta,
+.underCta {
+  display: flex;
+  align-items: center;
+}
+.topdeck {
+  position: absolute;
+  top: max(env(safe-area-inset-top), var(--sp));
+  left: var(--side);
+  right: var(--side);
+  justify-content: space-between;
+}
+.insignia {
+  font: 800 clamp(18px, 1.64vw, 30px) Wide;
+  letter-spacing: 0.16em;
+  gap: 12px;
+}
+.insignia img {
+  width: 1.75em;
+}
+#modes {
+  gap: clamp(16px, 2.2vw, 50px);
+}
+#modes button {
+  height: 44px;
+  color: #c5d1e4;
+  font-size: clamp(13px, 1.08vw, 19px);
+  font-weight: 680;
+  position: relative;
+  gap: 0.55em;
+}
+#modes svg {
+  width: 1.28em;
+  height: 1.28em;
+}
+#modes .active {
+  color: #fff;
+}
+#modes .active:after {
+  content: "";
+  position: absolute;
+  bottom: -4px;
+  height: 2px;
+  background: var(--amber);
+  width: 100%;
+  box-shadow: 0 0 16px #fc632f80;
+}
+.consolebar {
+  gap: 0.65vw;
+}
+.orb,
+#account {
+  height: 42px;
+  width: 42px;
+  border-radius: 50%;
+  background: #10203967;
+  border: 1px solid #c2d6ff40;
+  backdrop-filter: blur(15px);
+}
+#account {
+  text-align: left;
+  font-size: 14px;
+  min-width: 100px;
+  border-radius: 26px;
+  padding: 0 16px;
+  width: auto;
+  gap: 9px;
+}
+#callName {
+  max-width: 11ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: block;
+}
+#account small {
+  display: block;
+  color: #a8bed7;
+  font: 10px Mono;
+  margin-top: 3px !important;
+}
+#selection,
+#boarding {
+  position: absolute;
+  left: var(--side);
+  width: var(--pane);
+}
+#selection {
+  top: 24%;
+  --space: clamp(14px, 3vh, 39px);
+}
+#shipswitch,
+#destination,
+.underCta {
+  justify-content: space-between;
+}
+#shipClass,
+#shipCode,
+#destination small {
+  font: clamp(11px, 1vw, 15px) Mono;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+}
+#shipClass {
+  color: #ff915d;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+#shipClass:before {
+  content: "";
+  width: 23px;
+  height: 2px;
+  background: var(--amber);
+}
+#shipCode {
+  font-size: 12px;
+  color: #b1c6dc;
+}
+#shipswitch > div {
+  margin-right: -8px;
+  gap: 6px;
+}
+#shipswitch button {
+  width: 36px;
+  height: 38px;
+  border-radius: 50%;
+  background: #d7e9ff0e;
+  border: 1px solid #c2d6ff47;
+}
+#shipTitle {
+  font: 600 calc(var(--pane) * 0.188) Wide;
+  letter-spacing: -0.048em;
+  line-height: 1.17;
+}
+#rating {
+  display: grid;
+  gap: 9px;
+  margin: var(--space) 0;
+  color: #d4dfef;
+  font-size: clamp(12px, 1vw, 16px);
+}
+#rating > div {
+  display: grid;
+  grid-template-columns: 5em 1fr 2.7em;
+  gap: 12px;
+  align-items: center;
+}
+#rating > div > div {
+  background: #bdcfe239;
+}
+#rating i {
+  display: block;
+  background: linear-gradient(90deg, #81aacd, #ebf7ff);
+  height: 3px;
+  box-shadow: 0 0 9px #96d4ff30;
+}
+#rating b {
+  font: 500 1em Mono;
+  text-align: right;
+}
+#paints {
+  gap: clamp(8px, 1vw, 20px);
+}
+#paints button {
+  height: 33px;
+  width: 33px;
+  padding: 4px;
+  border-radius: 50%;
+  border: 1.4px solid transparent;
+  background: var(--swatch);
+  background-clip: content-box;
+}
+#paints button[aria-pressed="true"] {
+  border-color: white;
+}
+#tuning {
+  display: flex;
+  background: #0812227a;
+  border: 1px solid #d5e6ff3d;
+  border-radius: 8px;
+  margin-top: calc(var(--space) * 0.65);
+  backdrop-filter: blur(10px);
+  padding: 3px;
+}
+#tuning button {
+  font-size: clamp(12px, 1vw, 17px);
+  color: var(--light);
+  height: clamp(32px, 4.4vh, 58px);
+  border-radius: 5px;
+  flex: auto;
+}
+#tuning button[aria-pressed="true"] {
+  background: #e5f1ff26;
+  color: #fff;
+  box-shadow: inset 0 0 0 1px #dce5fc1e;
+}
+#boarding {
+  bottom: 12%;
+}
+#destination {
+  margin-bottom: 10px;
+  height: 32px;
+}
+#destination small {
+  color: #c4d1e1;
+  font-size: clamp(10px, 0.92vw, 14px);
+  letter-spacing: 0.04em;
+}
+#sectorBtn {
+  font-size: clamp(13px, 1.1vw, 19px);
+  gap: 0.45em;
+}
+#sectorBtn svg {
+  width: 1.2em;
+}
+#inviteCancel {
+  font-size: 12px;
+  color: #ffc69b;
+}
+#inviteCancel:not([hidden]) + small {
+  display: none;
+}
+.combatCta {
+  gap: 10px;
+}
+.combatCta button {
+  height: clamp(52px, 7vh, 81px);
+  border-radius: 9px;
+}
+#quick {
+  background: linear-gradient(108deg, #ff8046, #ff5a23);
+  color: #110c09;
+  flex: 1;
+  font-size: clamp(16px, 1.36vw, 22px);
+  font-weight: 835;
+  gap: 1em;
+  box-shadow: 0 8px 48px #ff602228;
+}
+#quick svg {
+  width: 1.44em;
+  height: 1.44em;
+  stroke-width: 2.5;
+}
+#party {
+  padding: 0 1.14em;
+  border: 1px solid #ccdefc50;
+  background: #101b2c9c;
+  backdrop-filter: blur(12px);
+  font-size: clamp(13px, 1.1vw, 18px);
+}
+.underCta {
+  margin-top: 11px;
+}
+.underCta button,
+#cinema,
+.made {
+  color: #bdcce1;
+  font-size: clamp(12px, 1vw, 16px);
+  height: 30px;
+  gap: 7px;
+}
+.underCta svg,
+#cinema svg {
+  width: 1.23em;
+}
+#cinema,
+.made {
+  position: absolute;
+  right: var(--side);
+  bottom: var(--sp);
+  text-decoration: none;
+}
+#cinema {
+  right: calc(var(--side) + 10em);
+}
+.made {
+  display: flex;
+  align-items: center;
+}
+body[data-view="lobby"]:not(.cinema):not(.editing) #population {
+  display: flex !important;
+  transform: none;
+  left: 5.1vw;
+  top: auto;
+  bottom: calc(3.8vh + 6px);
+  right: auto;
+  font-size: 13px;
+}
+#toast {
+  z-index: 20;
+}
+#loadingFlight {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  background: #020916c9;
+  pointer-events: all;
+  gap: 1em;
+}
+#loadingFlight i {
+  height: 25px;
+  width: 25px;
+  border: 2px solid #fff3;
+  border-top-color: var(--fire);
+  border-radius: 50%;
+  animation: waiting 0.7s linear infinite;
+}
+@keyframes waiting {
+  to {
+    rotate: 1turn;
+  }
+}
+.cinema #bridge > *:not(#restore),
+.cinema #fx {
+  visibility: hidden !important;
+}
+.passport,
+.cards {
+  display: grid;
+  gap: 16px;
+}
+.passport strong {
+  font: 600 22px Wide;
+}
+.passport small,
+.passport label {
+  color: #bbd1e4;
+  font: 14px Body;
+}
+.passport input {
+  display: block;
+  width: 100%;
+  border-radius: 9px;
+  margin-top: 7px;
+  padding: 14px;
+  background: #121d2d;
+  border: 1px solid #d5e6ff42;
+  color: white;
+  font: 16px Body;
+}
+.passport p {
+  margin: 0;
+}
+.passport #authErr {
+  color: #ff9d78;
+}
+.passport .primary {
+  margin: 0;
+}
+.cards button {
+  background:
+    linear-gradient(90deg, #050c1bec, #08163532),
+    var(--bg) center 45% / cover,
+    #203555;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  text-align: left;
+  border-radius: 12px;
+  height: clamp(80px, 13vh, 140px);
+  padding: 20px;
+  border: 1px solid #edf5ff30;
+}
+.cards button.selected,
+.cards button:hover {
+  border-color: var(--fire);
+}
+.cards strong {
+  font: 550 clamp(17px, 3vw, 23px) Wide;
+}
+.cards small {
+  display: block;
+  font: 11px Mono;
+  color: #ffbe8e;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  margin-bottom: 8px;
+}
+@media (min-aspect-ratio: 97/100) and (max-height: 775px) {
+  #selection {
+    top: 18%;
+    --space: 2.15vh;
+  }
+  #boarding {
+    bottom: 10%;
+  }
+  #rating {
+    gap: 6px;
+  }
+}
+@media (min-aspect-ratio: 97/100) and (max-width: 1130px) {
+  #screen,
+  #modes svg {
+    display: none;
+  }
+  .consolebar {
+    gap: 6px;
+  }
+  #bridge {
+    --side: 3.7vw;
+  }
+  .insignia {
+    font-size: 16px;
+  }
+}
+@media (max-aspect-ratio: 97/100) {
+  #bridge {
+    --side: 6vw;
+    --pane: min(88vw, 475px);
+    --sp: max(12px, 2.3vh);
+  }
+  .topdeck {
+    flex-wrap: wrap;
+    row-gap: 1vh;
+  }
+  .insignia {
+    font-size: 16px;
+    gap: 7px;
+  }
+  #screen,
+  #silence {
+    display: none;
+  }
+  #account,
+  .consolebar .orb {
+    height: 36px;
+  }
+  #account {
+    padding: 0 12px;
+    min-width: 80px;
+    font-size: 12px;
+  }
+  .consolebar {
+    gap: 7px;
+  }
+  #modes {
+    order: 3;
+    justify-content: space-between;
+    width: 100%;
+    gap: 0;
+  }
+  #modes button {
+    height: 35px;
+    font-size: 13px;
+  }
+  #modes svg {
+    display: none;
+  }
+  #dusk {
+    background: linear-gradient(
+      0deg,
+      #02050c 2%,
+      #060f22db 41%,
+      transparent 62%,
+      transparent 76%,
+      #020916ad
+    );
+  }
+  #boarding,
+  #selection {
+    left: 50%;
+    transform: translateX(-50%);
+  }
+  #selection {
+    top: auto;
+    bottom: 26%;
+    --space: 1.5vh;
+  }
+  #shipTitle {
+    font-size: min(10.5vw, 5.3vh);
+  }
+  #shipClass:before {
+    display: none;
+  }
+  #shipswitch button {
+    background: #101a2b8a;
+    width: 34px;
+    height: 34px;
+  }
+  #rating {
+    display: flex;
+    gap: 5%;
+    margin: 0.9vh 0 1.5vh;
+  }
+  #rating > div {
+    display: flex;
+    position: relative;
+    flex: 1;
+    justify-content: space-between;
+    font-size: 12px;
+    padding: 5px 0;
+  }
+  #rating > div > div {
+    position: absolute;
+    width: 100%;
+    bottom: -1px;
+  }
+  #paints {
+    justify-content: space-between;
+  }
+  #paints button {
+    width: 30px;
+    height: 30px;
+  }
+  #boarding {
+    bottom: 6.5%;
+  }
+  #tuning button {
+    height: 3.8vh;
+  }
+  #destination {
+    margin-bottom: 0.55vh;
+    height: 3vh;
+  }
+  .combatCta button {
+    height: 6vh;
+    min-height: 42px;
+  }
+  .underCta {
+    margin-top: 0.7vh;
+  }
+  #cinema {
+    bottom: var(--sp);
+    right: calc(6vw + 90px);
+  }
+  #cinema span {
+    display: none;
+  }
+  body[data-view="lobby"]:not(.cinema):not(.editing) #population {
+    left: 6vw;
+    font-size: 11px;
+    bottom: calc(var(--sp) + 6px);
+  }
+  .made {
+    font-size: 11px;
+  }
+}
+@media (max-height: 700px) and (max-aspect-ratio: 97/100) {
+  #selection {
+    bottom: 26.3%;
+  }
+  #rating {
+    display: none;
+  }
+  #paints {
+    margin-top: 0.8vh;
+  }
+  .made,
+  #cinema,
+  body[data-view="lobby"]:not(.cinema):not(.editing) #population {
+    bottom: 4px;
+  }
+  body[data-view="lobby"]:not(.cinema):not(.editing) #population {
+    bottom: 10px;
+  }
+}
+@media (min-aspect-ratio: 97/100) and (max-height: 640px) {
+  #bridge {
+    --side: 3vw;
+    --sp: 10px;
+    --pane: clamp(265px, 36vw, 315px);
+  }
+  #modes svg,
+  #rating,
+  #screen,
+  .made,
+  #silence,
+  #account svg {
+    display: none;
+  }
+  .insignia {
+    font-size: 14px;
+    gap: 7px;
+  }
+  #account {
+    min-width: auto;
+    font-size: 12px;
+  }
+  #account,
+  .consolebar .orb {
+    height: 34px;
+  }
+  #selection {
+    top: 17%;
+    --space: 8px;
+  }
+  #shipTitle {
+    font-size: min(9vh, 48px);
+  }
+  #paints {
+    margin: 6px 0;
+  }
+  #paints button {
+    width: 25px;
+    height: 25px;
+    padding: 3px;
+  }
+  #tuning button {
+    height: 26px;
+    font-size: 11px;
+  }
+  #shipswitch > div button {
+    height: 28px;
+    width: 28px;
+  }
+  #boarding {
+    bottom: 3%;
+  }
+  .combatCta button {
+    height: 42px;
+    font-size: 13px;
+  }
+  #destination {
+    margin: 0;
+  }
+  .underCta {
+    margin: 0;
+  }
+  body[data-view="lobby"]:not(.cinema):not(.editing) #population {
+    left: auto;
+    right: 3vw;
+    bottom: 3%;
+  }
+  #cinema {
+    right: 3vw;
+    bottom: 12%;
+  }
+}
+@media (max-width: 620px) and (orientation: landscape) {
+  .insignia {
+    display: none;
+  }
+  #account {
+    padding: 0 10px;
+  }
+}
+
+body[data-view="lobby"] #population {
+  top: auto !important;
+  z-index: 2;
+  pointer-events: none;
+}
+body[data-view="lobby"]:not(.cinema):not(.editing) #population {
+  bottom: max(15px, 4.2vh);
+  top: auto !important;
+}
+body:is([data-view="battle"], [data-view="surface"]) #flight {
+  cursor: crosshair;
+}
+#vignette {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(
+      180deg,
+      #01081596,
+      transparent 16%,
+      transparent 80%,
+      #01071388
+    ),
+    radial-gradient(ellipse, #05091700 51%, #0307143d);
+}
+#flightTools,
+#missionTime,
+#deckTools,
+#gameNote,
+#report,
+#gauges,
+#tutorial,
+#radarWrap,
+#stick,
+.triggers,
+#trackAction {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  text-shadow: 0 2px 6px #000b;
+}
+#flightTools,
+#deckTools,
+#missionTime {
+  top: max(env(safe-area-inset-top), 3.7vh);
+  gap: 12px;
+}
+#flightTools,
+#gauges {
+  left: 3.2vw;
+}
+#deckTools,
+#radarWrap {
+  right: 3.2vw;
+}
+#deckTools .orb,
+#flightTools .orb,
+#invites,
+#trackAction button,
+#pilots {
+  background: #071225b3;
+  backdrop-filter: blur(16px);
+  border: 1px solid #d5f2ff4d;
+}
+#invites,
+#trackAction button,
+#pilots {
+  border-radius: 24px;
+  padding: 0 1.26em;
+  height: 42px;
+}
+#missionTime,
+#gameNote,
+#report,
+#tutorial,
+#trackAction {
+  left: 50%;
+  transform: translateX(-50%);
+  text-align: center;
+  justify-content: center;
+}
+#missionTime {
+  flex-direction: column;
+  gap: 2px;
+}
+#missionTime strong,
+.flightName {
+  font: 550 clamp(15px, 1.3vw, 26px) Wide;
+  letter-spacing: -0.03em;
+}
+#missionTime small,
+.flightName small,
+#gauges label,
+#tutorial,
+#gameNote {
+  font: 500 clamp(11px, 0.94vw, 16px) Mono;
+  letter-spacing: 0.045em;
+}
+#missionTime small,
+.flightName small {
+  color: #d2edff;
+  display: block;
+  margin-top: 3px;
+}
+#gameNote {
+  top: 18%;
+  font-size: clamp(13px, 1.3vw, 19px);
+  color: #fff7d6;
+  text-shadow: 1px 2px 5px #000;
+}
+#report {
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: block;
+  padding: 28px;
+  width: min(380px, 90%);
+  border-radius: 18px;
+  border: 1px solid #e8faff4a;
+  background: #061221da;
+  backdrop-filter: blur(24px);
+}
+#report > strong {
+  font: 550 22px Wide;
+}
+.scorelist > div {
+  display: grid;
+  grid-template-columns: 1fr 54px 54px;
+  text-align: right;
+  border-top: 1px solid #ffffff25;
+  padding: 8px 0;
+  font: 500 14px Mono;
+  gap: 5px;
+}
+.scorelist.results > div {
+  grid-template-columns: 1fr auto;
+}
+.scorelist > div span {
+  text-align: left;
+}
+.scorelist .mine {
+  color: #76eaff;
+}
+.scorelist {
+  margin: 14px 0;
+}
+#tutorial {
+  bottom: 4.7vh;
+  font-size: clamp(11px, 0.94vw, 15px);
+  color: #e0f6ff;
+  width: 50%;
+}
+#tutorial:not(:empty),
+#gameNote:not(:empty) {
+  border-radius: 30px;
+  background: #04102297;
+  backdrop-filter: blur(12px);
+  padding: 9px 16px;
+  width: max-content;
+  max-width: 62%;
+}
+#trackAction {
+  bottom: 13.6vh;
+  gap: 10px;
+}
+#trackAction #startLap {
+  background: #ff743a;
+  color: #130b08;
+  font-weight: 840;
+  height: 49px;
+}
+#trackAction button {
+  height: 46px;
+}
+#trackAction #trackAssist:only-child {
+  position: absolute;
+  bottom: -9vh;
+  right: -5vw;
+  height: 34px;
+  font-size: 12px;
+}
+#gauges,
+#radarWrap {
+  bottom: max(4vh, env(safe-area-inset-bottom));
+}
+#gauges {
+  width: clamp(164px, 13vw, 230px);
+  display: block;
+}
+.velocity {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.velocity strong {
+  font: 500 clamp(23px, 2.4vw, 36px) Wide;
+}
+.velocity small {
+  font: 13px Mono;
+  color: #bfdef5;
+}
+#gauges label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+}
+.meter {
+  height: 4px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: #d8e6ff47;
+  margin: 5px 0 10px;
+}
+.meter > div {
+  width: 100%;
+  height: 100%;
+  background: #76eaff;
+}
+.meter #juice {
+  background: #ffad6e;
+}
+#gas input {
+  width: 53%;
+  margin: 0;
+  accent-color: #e4faff;
+}
+#radarWrap {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+}
+#pings {
+  position: relative;
+  display: block;
+  width: clamp(120px, 11vw, 200px);
+  height: auto;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  backdrop-filter: blur(14px);
+}
+#radarWrap.big {
+  bottom: 8%;
+  z-index: 5;
+}
+#radarWrap.big #pings {
+  width: min(68vh, 90vw, 540px);
+}
+#radarToggle {
+  border-radius: 50%;
+}
+#pilots {
+  height: 32px;
+  font-size: 12px;
+}
+#pilots svg {
+  width: 15px;
+}
+#touchNav button {
+  touch-action: none;
+}
+#stick {
+  width: 108px;
+  height: 108px;
+  border-radius: 50%;
+  bottom: max(5vh, env(safe-area-inset-bottom));
+  left: 6vw;
+  background: #09162278;
+  border: 1px solid #beedff69;
+}
+#stick i {
+  display: block;
+  width: 48px;
+  height: 48px;
+  background: #daedff4d;
+  border: 1px solid #fff9;
+  border-radius: 50%;
+  pointer-events: none;
+}
+.triggers {
+  bottom: max(5vh, env(safe-area-inset-bottom));
+  right: 5vw;
+  gap: 12px;
+}
+#attack {
+  height: 74px;
+  width: 74px;
+  background: #ec511b88;
+  border-color: #ffc3a6a6;
+}
+#attack svg {
+  width: 34px;
+  height: 34px;
+}
+#burn {
+  height: 52px;
+  width: 52px;
+}
+#bridge:has(#touchNav:not([hidden])) #gauges {
+  bottom: calc(6vh + 115px);
+}
+#bridge:has(#touchNav:not([hidden])) #radarWrap:not(.big) {
+  bottom: calc(6vh + 94px);
+}
+#bridge:has(#touchNav:not([hidden])) #tutorial {
+  bottom: 18vh;
+}
+@media (max-width: 820px), (max-height: 550px) {
+  #flightTools,
+  #missionTime,
+  #deckTools {
+    top: max(13px, env(safe-area-inset-top));
+    gap: 5px;
+  }
+  #bridge #flightTools .orb,
+  #bridge #deckTools .orb,
+  #invites {
+    height: 36px;
+    width: 36px;
+  }
+  #bridge #invites {
+    font-size: 0;
+    padding: 0;
+    gap: 0;
+  }
+  #flightTools {
+    left: 3vw;
+  }
+  #deckTools {
+    right: 3vw;
+  }
+  #missionTime strong {
+    font-size: 15px;
+  }
+  #missionTime small,
+  .flightName small {
+    font-size: 10px;
+  }
+  #gauges {
+    width: 118px;
+  }
+  #gauges label {
+    font-size: 10px;
+  }
+  #gauges .meter {
+    height: 3px;
+    margin: 3px 0 6px;
+  }
+  .velocity {
+    margin: 0 0 3px;
+  }
+  .velocity strong {
+    font-size: 18px;
+  }
+  #pings {
+    width: 96px;
+  }
+  #radarWrap {
+    gap: 4px;
+  }
+  #pilots {
+    height: 25px;
+    padding: 0 7px;
+    font-size: 11px;
+    gap: 5px;
+  }
+  #gas {
+    display: none !important;
+  }
+  #tutorial:not(:empty),
+  #gameNote:not(:empty) {
+    max-width: 64%;
+    font-size: 11px;
+  }
+  #trackAction {
+    bottom: 8vh;
+    gap: 6px;
+  }
+  #trackAction button,
+  #trackAction #startLap {
+    height: 38px;
+    font-size: 12px;
+    padding: 0 12px;
+  }
+  #trackAction #trackAssist:only-child {
+    bottom: 0;
+    right: auto;
+  }
+  #flightTools .flightName {
+    font-size: 12px;
+  }
+}
+@media (max-width: 590px) {
+  #flightTools .flightName {
+    display: none;
+  }
+  #missionTime {
+    left: 31%;
+    gap: 2px;
+  }
+  #bridge:has(#touchNav:not([hidden])) #trackAction {
+    bottom: 23vh;
+  }
+  #bridge:has(#touchNav:not([hidden])) #tutorial {
+    bottom: auto;
+    top: 10vh;
+  }
+  #bridge:has(#touchNav:not([hidden])) #gameNote {
+    top: 18vh;
+  }
+  #bridge:has(#touchNav:not([hidden])) #trackAction button {
+    height: 34px;
+  }
+  #bridge:has(#touchNav:not([hidden])) #trackAction #trackAssist:only-child {
+    bottom: -9vh;
+  }
+  #radarWrap.big {
+    bottom: 23vh;
+    right: 5vw;
+  }
+  #radarWrap.big #pings {
+    width: 90vw;
+  }
+  #bridge:has(#touchNav:not([hidden])) #trackAction:has(#startLap) {
+    flex-direction: column;
+    bottom: 26%;
+    gap: 5px;
+  }
+}
+@media (max-height: 550px) and (orientation: landscape) {
+  #pings {
+    width: 82px;
+  }
+  #stick {
+    width: 88px;
+    height: 88px;
+    left: 4vw;
+  }
+  #attack {
+    width: 64px;
+    height: 64px;
+  }
+  .triggers {
+    right: 4vw;
+  }
+  #bridge:has(#touchNav:not([hidden])) #gauges {
+    bottom: calc(5vh + 100px);
+  }
+  #bridge:has(#touchNav:not([hidden])) #radarWrap:not(.big) {
+    bottom: calc(5vh + 73px);
+  }
+  #bridge:has(#touchNav:not([hidden])) #tutorial {
+    top: 19%;
+    bottom: auto;
+  }
+  #bridge:has(#touchNav:not([hidden])) #gameNote {
+    top: 30%;
+  }
+  #report {
+    padding: 10px;
+  }
+  #report .scorelist > div {
+    padding: 4px 0;
+  }
+}
+
+#bridge.pov #gauges {
+  display: none;
+}
+#bridge.pov #radarWrap:not(.big) {
+  bottom: 35vh;
+}
+#bridge.pov #trackAction {
+  bottom: 33vh;
+}
+#bridge.pov #trackAction #trackAssist:only-child {
+  bottom: 0;
+}
+#bridge.pov #tutorial {
+  display: none;
+}
+@media (max-width: 590px) {
+  #bridge #trackAction:has(#startLap) {
+    flex-direction: column;
+    bottom: 22%;
+  }
+  #bridge:has(#touchNav:not([hidden])) #trackAction:has(#startLap) {
+    bottom: 16.5vh;
+  }
+  #bridge.pov:has(#touchNav:not([hidden])) #radarWrap:not(.big) {
+    bottom: 35vh;
+  }
+  #bridge.pov:has(#touchNav:not([hidden])) #trackAction:has(#startLap) {
+    bottom: 40vh;
+  }
+  body[data-view="lobby"]:not(.cinema):not(.editing) #population {
+    bottom: max(15px, 3vh);
+  }
+}
+@media (max-width: 760px) and (orientation: portrait) {
+  body[data-phase="pad"] #deep,
+  body[data-phase="pad"] #run {
+    right: auto;
+    left: var(--pad);
+    top: clamp(173px, 23vh, 208px);
+  }
+  body[data-phase="pad"] #run {
+    margin-top: 42px;
+  }
+  body[data-phase="pad"] .byline {
+    display: none;
+  }
+}
+@media (max-width: 760px) and (max-height: 650px) and (orientation: portrait) {
+  body[data-phase="pad"] #run {
+    display: none;
+  }
+}
+#corridor {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.cinema #bridge #touchNav {
+  visibility: visible !important;
+  opacity: 0;
+}
+.cinema #bridge #corridor {
+  visibility: visible !important;
+}

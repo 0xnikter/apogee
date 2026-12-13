@@ -1,25 +1,6 @@
 import { leviathan } from "./shipyard.js";
 import * as T from "three";
-import {
-  group,
-  ball,
-  cyl,
-  box,
-  rod,
-  ring,
-  batch,
-  white,
-  alloy,
-  led,
-  red,
-  mat,
-  black,
-  dark,
-  PI,
-  TAU,
-  V,
-  clamp,
-} from "./models.js";
+import { group, cyl, box, batch, white, mat, PI, V, clamp } from "./models.js";
 
 const amber = glowColor(0xff9d48),
   port = glowColor(0x99ecff),
@@ -28,108 +9,69 @@ const amber = glowColor(0xff9d48),
 function glowColor(color) {
   return new T.MeshBasicMaterial({ color });
 }
-export function citadel(sprite) {
-  const g = group(),
-    spine = group(g);
-  // Segmented, counter-rotating habitat belts around a vertical foundry.
-  for (let i = 0; i < 18; i++) {
-    const h = i - 8.5,
-      r = 0.4 + 2.55 * Math.exp(-h * h * 0.041);
-    cyl(
-      spine,
-      i % 2 ? hull : iron,
+// A convoy seen across the orbit occupies only tens of pixels. Preserve the
+// cargo spine, bridge, nacelles and navigation colors in a lightweight hull.
+function distantFreighter(sprite) {
+  const g = group();
+  function longitudinal(p, c, x, y, z, r, h, tip = r, sides = 8) {
+    const part = cyl(p, c, x, y, z, r, h, tip, sides);
+    part.rotation.x = -PI / 2;
+  }
+  longitudinal(g, iron, 0, 0, -1.45, 2.52, 25, 0.76, 10);
+  for (let i = 0; i < 10; i++) {
+    const r = 1.69 + Math.min(i * 0.278, 1.14);
+    longitudinal(
+      g,
+      i % 3 ? hull : iron,
       0,
-      h * 0.64,
       0,
+      -9.41 + 1.814 * i,
       r,
-      0.63,
-      r * (1 - h * 0.033),
-      12,
+      1.681,
+      r * 0.94,
+      10,
     );
-    if (i % 3 === 0)
-      cyl(spine, amber, 0, h * 0.64 + 0.23, 0, r + 0.12, 0.057, r + 0.12, 12);
-    for (let j = 0; j < 12; j++) {
-      let a = group(spine);
-      a.rotation.y = (TAU * (j + 0.5)) / 12;
-      box(a, (j + i) % 3 ? iron : hull, 0, h * 0.64, r, r * 0.34, 0.57, 0.42);
-      if ((j + 2 * i) % 5 === 0)
-        box(a, port, 0, h * 0.64 + 0.09, r + 0.22, 0.15, 0.034, 0.02);
-    }
   }
   for (let sign of [-1, 1]) {
-    const b = group(g, 0, sign * 1.72, 0);
-    for (let r of [5.33, 6.85, 7.36])
-      ring(
-        b,
-        r === 6.85 ? amber : hull,
-        0,
-        0,
-        0,
-        r,
-        r === 6.85 ? 0.061 : 0.14,
-        96,
-      ).rotation.x = PI / 2;
-    for (let i = 0; i < 80; i++) {
-      const a = group(b);
-      a.rotation.y = (i * TAU) / 80;
-      const h = 0.55 + 0.19 * Math.sin(i * 3.1);
-      box(a, iron, 0, 0, 6.4, 0.455, h, 1.9);
-      box(a, i % 3 ? hull : alloy, 0, sign * h * 0.54, 6.35, 0.391, 0.16, 1.48);
-      box(a, i % 4 ? amber : port, 0, 0.03, 7.374, 0.36, 0.065, 0.09);
-      if (i % 10 === 0) {
-        box(a, hull, 0, 0, 4, 0.78, 0.59, 6);
-        box(a, black, 0, 0, 7.1, 1.3, 1.7, 1.42);
-        for (let n = 0; n < 3; n++)
-          box(a, amber, 0, 0.13 * n, 7.83, 0.92, 0.035, 0.075);
-        cyl(a, alloy, 0, sign * 1.2, 7, 0.1, 1.58, 0.035, 6);
-        ball(a, red, 0, sign * 2, 7, 0.082);
-      } else {
-        for (let n = 0; n < 3; n++) {
-          const ht = 0.15 + Math.abs(Math.sin(i * 27 + n * 15)) * 1.12;
-          box(
-            a,
-            n === 1 ? hull : iron,
-            -0.135 + n * 0.135,
-            sign * (h * 0.51 + ht * 0.5),
-            5.99 + n * 0.27,
-            0.114,
-            ht,
-            0.21,
-          );
-          box(
-            a,
-            port,
-            -0.135 + n * 0.135,
-            sign * (h * 0.51 + ht * 0.84),
-            6.105 + n * 0.27,
-            0.08,
-            0.019,
-            0.016,
-          );
-        }
-      }
+    longitudinal(g, hull, sign * 2.554, -0.673, 2.81, 0.783, 16, 0.545);
+    box(g, iron, sign * 2.891, 0.673, 3.291, 0.887, 1.163, 12.137);
+    for (let i = 0; i < 8; i++) {
+      box(
+        g,
+        i % 2 ? amber : port,
+        sign * 3.351,
+        0.634,
+        -2.116 + i * 1.558,
+        0.081,
+        0.101,
+        0.812,
+      );
     }
-    batch(b);
-    b.userData.spin = 0.048 * sign;
+    for (let i = 0; i < 3; i++) {
+      const x = sign * (i === 0 ? 3.61 : 1.55),
+        y = i === 0 ? 0.21 : i === 1 ? -1.31 : 1.29;
+      longitudinal(g, iron, x, y, 10.43, 0.884, 3.27, 0.667);
+      longitudinal(g, port, x, y, 12.142, 0.645, 0.128);
+    }
   }
-  for (let j = 0; j < 7; j++) {
-    const pole = group(spine);
-    pole.rotation.y = (j * TAU) / 7;
-    cyl(pole, iron, 0, 0, 2.52, 0.56, 6, 0.45, 8);
-    box(pole, amber, 0, 0, 3.075, 0.082, 3, 0.04);
-  }
-  batch(spine);
-  sprite(g, 0xff6824, 0, 0, 3.34, 6);
+  box(g, hull, 0, 2.79, 3.511, 2.87, 2.316, 2.291);
+  box(g, port, 0, 3.57, 3.517, 2.944, 0.233, 2.39);
+  longitudinal(g, port, 0, 0, 12.487, 0.934, 0.84);
+  batch(g);
+  if (sprite) sprite(g, 0x68bbff, 0, 0, 12.873, 9.21, 6.1);
   return g;
 }
 export function fleet(scene, gate, sat, sprite) {
   const train = group(scene),
     small = group(scene),
-    cargo = leviathan(sprite);
+    cargo = leviathan(sprite),
+    distant = distantFreighter(sprite);
   const escort = Array.from({ length: 6 }, (_, i) => {
-    const a = cargo.clone();
-    small.add(a);
-    return a;
+    const root = group(small),
+      near = cargo.clone(),
+      far = distant.clone();
+    root.add(near, far);
+    return { root, near, far };
   });
   const dots = [];
   for (let i = -9; i <= 9; i++) {
@@ -165,7 +107,7 @@ export function fleet(scene, gate, sat, sprite) {
         (v.material.opacity = 0.55 + 0.43 * Math.cos(age * 2.9 - i * 0.93)),
     );
     for (let i = 0; i < 6; i++) {
-      const o = escort[i],
+      const { root: o, near, far } = escort[i],
         sign = i % 2 ? -1 : 1;
       const d = (age * (i === 0 ? 0.025 : 0.014) + i * 0.215 + 0.18) % 1;
       const size = i === 0 && advanced ? 0.52 : i < 3 ? 0.235 : 0.153;
@@ -181,6 +123,9 @@ export function fleet(scene, gate, sat, sprite) {
       if (earth) o.position.add(new V(-23, -9, 0));
       if (!advanced && !earth) o.position.y += i % 2 ? 9 : -6;
       o.rotation.set(0.12, sign * (1.12 + d * 0.64), 0.25 * sign, "YXZ");
+      const threshold = (near.visible ? 119 : 108) * size;
+      near.visible = o.position.lengthSq() < threshold * threshold;
+      far.visible = !near.visible;
     }
   }
   update.train = train;

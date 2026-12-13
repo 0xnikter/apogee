@@ -9,28 +9,26 @@
     <meta name="theme-color" content="#050c19" />
     <meta
       name="description"
-      content="Pilot a rocket, dock with the International Space Station and explore our solar system in a 3D space flight simulator."
+      content="Fly a starfighter, battle friends in orbit and race across three worlds. Launch from Earth and explore the ISS in a live 3D browser game."
     />
     <link rel="icon" href="icon.svg" />
-    <meta
-      property="og:title"
-      content="APOGEE • Can you escape Helix in 60 seconds?"
-    />
+    <meta property="og:title" content="APOGEE · Join my flight" />
     <meta
       property="og:description"
-      content="Fly through a convoy above Saturn, dodge drones or challenge a friend to a duel. Play in your browser."
+      content="Battle friends in orbit, race through canyons and explore lost cities. Fly in your browser."
     />
     <meta
       property="og:image"
-      content="https://0xnikter.github.io/apogee/assets/helix.jpg"
+      content="https://0xnikter.github.io/apogee/assets/squadron.jpg"
     />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:creator" content="@0xnick__" />
-    <title>APOGEE — Spaceflight Simulator</title>
-    <link rel="preload" href="assets/pad0.webp" as="image" />
-    <link rel="stylesheet" href="style.css?v=helix5" />
+    <title>APOGEE · Orbital Arena</title>
+
+    <link rel="stylesheet" href="style.css?v=arena3" />
+    <link rel="stylesheet" href="bridge.css?v=arena3" />
   </head>
-  <body data-phase="pad">
+  <body data-phase="pad" class="deck">
     <div id="sky">
       <img class="active" src="assets/pad0.webp" alt="" /><img
         src="assets/pad1.webp"
@@ -41,7 +39,15 @@
     <canvas id="fx"></canvas>
     <div id="shade"></div>
     <header>
-      <div class="brand"><img src="icon.svg" alt="" />APOGEE</div>
+      <div
+        class="brand"
+        role="button"
+        tabindex="0"
+        title="Return to arena"
+        id="toDeck"
+      >
+        <img src="icon.svg" alt="" />APOGEE
+      </div>
       <div class="bar">
         <button id="run" class="glass" title="Daily mission (G)">
           <i data-i="Crosshair"></i>Helix Run
@@ -239,6 +245,7 @@
       </div>
       <div id="content"></div>
     </dialog>
-    <script src="app.js?v=helix5" defer></script>
+    <div id="bridge"></div>
+    <script src="app.js?v=arena3" type="module"></script>
   </body>
 </html>

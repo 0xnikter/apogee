@@ -125,23 +125,27 @@ vec3 patchColor(sampler2D img, vec3 bounds, vec2 km, vec3 under){
 }
 vec3 sky(vec3 r){
  vec3 space=texture2D(stars,coord).rgb*vec3(.76,.88,1.25)+vec3(.0003,.0008,.0032);
- vec3 light=normalize(vec3(.81,.125,-.61));
+ float h=max(.004,.046+altitude+cameraPosition.y*.005);
+ float high=smoothstep(7.,64.,h);
+ vec3 light=normalize(mix(vec3(.083,.039,-.996),vec3(.81,.125,-.61),nearEarth<.5?1.:high));
  float sun=max(0.,dot(r,light));
  space+=vec3(.98,.85,.67)*(pow(sun,60.)*.09+pow(sun,760.)*.6+10.*pow(sun,4800.));
  if(nearEarth<.5)return space;
- float h=max(.004,.046+altitude+cameraPosition.y*.005);
  float rh=R+h, c=h*(2.*R+h),b=-rh*r.y,disc=b*b-c;
  float edge=r.y+sqrt(c)/rh;
- float high=smoothstep(2.,65.,h);
- vec3 solar=vec3(1.,.69,.36);
- vec3 rim=mix(vec3(.84,.51,.34),vec3(.15,.43,.98),smoothstep(.08,20.,h));
- float horizon=exp(-abs(edge)*(12.+high*52.));
- vec3 air=texture2D(dawn,vec2(fract(coord.x-.217),.5+abs(coord.y-.5))).rgb;
- air=air*mix(vec3(1.,.83,.72),vec3(.46,.79,1.21),smoothstep(0.,.44,r.y+h*.07));
+ float daylight=smoothstep(.28,6.941,h);
+ vec3 solar=vec3(1.,.616,.281);
+ vec3 rim=mix(vec3(.91,.42,.18),vec3(.063,.356,.99),daylight);
+ float horizon=exp(-abs(edge)*(15.+high*74.));
+ vec3 air=texture2D(dawn,vec2(fract(coord.x-.135),.5+abs(coord.y-.5))).rgb;
+ air=pow(max(air,vec3(.001)),vec3(1.36,1.226,1.09))*vec3(.733,.82,1.);
+ air=mix(air*vec3(1.4,.796,.555),air,smoothstep(.012,.43,r.y));
+ vec3 upper=mix(vec3(.038,.197,.49),vec3(.001,.036,.13),smoothstep(.02,.74,r.y));
+ air=mix(air,upper,smoothstep(.46,9.118,h));
  vec3 above=mix(air,space,smoothstep(.0,1.,high+max(r.y,0.)*.29));
- above+=solar*(pow(sun,56.)*.48+pow(sun,680.)*1.6+pow(sun,8600.)*9.);
- vec3 glow=mix(vec3(.006,.078,.38),rim,exp(-abs(edge)*24.))*horizon;
- above+=glow*(.77+.8*high);
+ above+=solar*(pow(sun,42.)*.434+pow(sun,230.)*.96+pow(sun,6720.)*4.12)*(1.-high*.66);
+ vec3 glow=mix(vec3(.002,.035,.163),rim,exp(-abs(edge)*29.))*horizon;
+ above+=glow*(.59+.92*high);
  vec3 col=above;
  vec2 delta=vec2(atan(sin(origin.x-site.x),cos(origin.x-site.x))*cos(site.y),origin.y-site.y)*R+cameraPosition.xz*vec2(.005,-.005);
  vec2 dir=vec2(r.x,-r.z);
@@ -155,37 +159,58 @@ vec3 sky(vec3 r){
    vec2 km=dir*dist+delta;
    vec3 earth=texture2D(earthMap,uv).rgb;
    earth=patchColor(orth3,bounds3,km,earth);
-   earth=patchColor(orth2,bounds2,km,earth);
-   earth=patchColor(orth1,bounds1,km,earth);
-   earth=patchColor(orth0,bounds0,km,earth);
-   float water=smoothstep(.0,.032,earth.b-earth.r);
-   float spec=pow(max(0.,dot(reflect(-light,norm),-r)),42.);
-   earth=mix(earth*vec3(1.06,1.03,1.),mix(earth*vec3(.31,.59,.79),vec3(.004,.042,.093),.65)+vec3(.001,.003,.01),water);
-   earth+=water*spec*solar*.8;
-   float coverage=texture2D(vapor,uv+vec2(time*.000023,0.)).r;
-   float detail=fbm(km*.061);
-   float shade=smoothstep(.31,.77,coverage+detail*.29);
-   earth*=1.-.52*shade*smoothstep(5.,68.,h);
-   float clouds=smoothstep(.12,.98,coverage*(.6+detail))*smoothstep(8.,65.,h);
-   earth=mix(earth,vec3(.9,.95,1.)*(.44+.78*detail),clouds);
-   float path=dist/(1.+h*.04);
-   vec3 haze=mix(vec3(.85,.51,.29),vec3(.21,.41,.81),smoothstep(0.,13.,h));
-   col=mix(earth*mix(vec3(1.1,.72,.55),vec3(1.19,1.23,1.36),smoothstep(.0,12.,h)),haze,1.-exp(-path*mix(.065,.006,smoothstep(.1,10.,h))));
+   if(length(km)<bounds2.z*.46)earth=patchColor(orth2,bounds2,km,earth);
+   if(length(km)<bounds1.z*.46)earth=patchColor(orth1,bounds1,km,earth);
+   if(length(km)<bounds0.z*.46)earth=patchColor(orth0,bounds0,km,earth);
+   float water=smoothstep(.002,.021,earth.b-earth.r);
+   float spec=pow(max(0.,dot(reflect(-light,norm),-r)),98.);
+   float ebb=fbm(km*.95+time*.002);
+   float shallows=smoothstep(.02,.175,earth.g-earth.r);
+   vec3 sea=mix(vec3(.001,.019,.064),vec3(.009,.17,.256),shallows);
+   sea+=earth*vec3(.041,.183,.309);
+   sea*=.78+ebb*.42;
+   sea+=spec*mix(solar,vec3(1.),daylight)*(.18+.78*ebb);
+   earth=mix(earth*vec3(1.08,1.06,1.),sea,water);
+   // Cloud shadows are offset toward the anti-solar side, below a separate
+   // layer of small cumulus features in the global weather map.
+   vec2 cloudUv=uv+vec2(time*.000012,0.);
+   float coverage=texture2D(vapor,cloudUv).r;
+   float shadow=texture2D(vapor,cloudUv+vec2(.00039,.00007)).r;
+   float detail=fbm(km*.175+ebb*.55+time*.001);
+   float amount=smoothstep(.14,.993,coverage*.816+detail*.373+ebb*.188-.14);
+   float altitudeMix=smoothstep(6.,49.,h);
+   float cover=smoothstep(.2,.82,shadow*.74+detail*.374-.071);
+   earth*=1.-.527*cover*altitudeMix;
+   vec3 cloudTop=vec3(.769,.859,.967)*(.528+.874*detail+.311*(coverage-shadow));
+   earth=mix(earth,cloudTop,amount*altitudeMix*.935);
+   float path=dist/(1.+h*.041);
+   vec3 haze=mix(vec3(.846,.342,.143),vec3(.129,.326,.797),daylight);
+   float extinction=mix(.058,.0055,smoothstep(.16,6.813,h));
+   col=mix(earth*mix(vec3(1.057,.784,.695),vec3(1.08,1.134,1.226),daylight),haze,1.-exp(-path*extinction));
    float night=1.-smoothstep(-.2,.15,cos(ll.x-site.x));
-   col=mix(col,earth*.023+texture2D(cities,uv).rgb*vec3(2.,1.5,1.),night);
-   col+=glow*(.92+.48*high)*(1.-.81*night);
-   col=mix(col,above,smoothstep(-.015,.0,edge));
+   col=mix(col,earth*.031+texture2D(cities,uv).rgb*vec3(2.,1.5,1.),night);
+   col+=glow*(.66+.89*high)*(1.-.81*night);
+   col=mix(col,above,smoothstep(-.018,.0,edge));
  }
- if(h<130.){
-   float bottom=2.2;
-   float t=(bottom-h)/(abs(r.y)<.00001?.00001:r.y);
-   if(t>0. && t<220.){
-      vec2 pt=(dir*t+delta)*.53;
-      float d=fbm(pt);
-      float m=fbm(pt*.21);
-      float alpha=smoothstep(.5,.71,d*.72+m*.28);
-      vec3 cloudColor=mix(vec3(.38,.47,.66),vec3(1.,.93,.89),smoothstep(.44,.77,d+.04));
-      col=mix(col,cloudColor,alpha*.85*(1.-smoothstep(35.,160.,t))*(1.-smoothstep(56.,130.,h)));
+ if(h>.11 && h<128.){
+   // Layered approach, underflight and overflight. Each sample stays anchored
+   // to the local tangent plane as the launch camera climbs through the deck.
+   float base=2.14;
+   float ry=abs(r.y)<.00001?.00001:r.y;
+   float t=(base-h)/ry;
+   if(t>0. && t<185.){
+      vec2 pt=(dir*t+delta)*.913+vec2(.005*time,0.);
+      float m=fbm(pt*.121);
+      float lo=fbm(pt*.814+vec2(.1,.24)*m);
+      float hi=fbm(pt*3.68+lo*.435);
+      float d=.355*m+.489*lo+.156*hi;
+      float alpha=smoothstep(.512,.625,d);
+      float volume=fbm(pt*.814+vec2(.471,.178)*m);
+      float scatter=.27+.82*smoothstep(.428,.734,lo+hi*.104)+.375*(lo-volume);
+      vec3 cloudColor=mix(vec3(.413,.436,.587),vec3(1.,.918,.839),scatter);
+      float fade=smoothstep(.11,.869,h)*(1.-smoothstep(27.,165.,t))*(1.-smoothstep(42.,128.,h));
+      float shape=smoothstep(.071,.615,t);
+      col=mix(col,cloudColor,alpha*.866*fade*shape);
    }
  }
  return col;

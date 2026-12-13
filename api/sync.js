@@ -1,3 +1,4 @@
+import { resolveSession } from "../lib/identity.js";
 import { play } from "../lib/arena.js";
 import { createHash } from "node:crypto";
 import pg from "pg";
@@ -27,7 +28,52 @@ const maps = new Set([
   "uranus",
   "neptune",
 ]);
-const coord = (n) => Math.min(999, Math.max(-999, Math.round(Number(n) || 0)));
+const courses = new Set(["metro", "tide", "dust"]);
+const coord = (n, limit = 999) =>
+  Math.min(limit, Math.max(-limit, Math.round(Number(n) || 0)));
+
+// These are casual, client-timed races. Record the server start and ship,
+// allow network jitter and penalties, and consume each valid run only once.
+async function race(pilot, target, request) {
+  if (request.race === "start") {
+    await pool.query(
+      `INSERT INTO apogee.race_scores(pilot,target,started,racing_ship)
+       SELECT pilot,target,clock_timestamp(),ship FROM apogee.pilots
+       WHERE pilot=$1 AND target=$2
+       ON CONFLICT(pilot,target) DO UPDATE SET
+          started=excluded.started,racing_ship=excluded.racing_ship`,
+      [pilot, target],
+    );
+  } else if (request.race === "finish") {
+    const ms = request.ms;
+    if (!Number.isInteger(ms) || ms < 17000 || ms > 1800000) return false;
+    const { rowCount } = await pool.query(
+      `UPDATE apogee.race_scores r SET
+         started=NULL,
+         best_ms=least(r.best_ms,$3),
+         best_ship=CASE WHEN r.best_ms IS NULL OR r.best_ms>$3 THEN r.racing_ship ELSE r.best_ship END,
+         achieved=CASE WHEN r.best_ms IS NULL OR r.best_ms>$3 THEN now() ELSE r.achieved END
+       FROM apogee.pilots p
+       WHERE r.pilot=$1 AND r.target=$2 AND p.pilot=r.pilot AND p.target=r.target
+         AND p.ship=r.racing_ship AND r.started IS NOT NULL
+         AND now()-r.started BETWEEN interval '13 seconds' AND interval '30 minutes 5 seconds'
+         AND $3 BETWEEN extract(epoch FROM now()-r.started)*1000-4500
+                    AND extract(epoch FROM now()-r.started)*1000+120000`,
+      [pilot, target, ms],
+    );
+    return rowCount === 1;
+  }
+}
+const podium = `,
+    (SELECT best_ms FROM apogee.race_scores WHERE pilot=$2 AND target=$1) AS personal,
+    coalesce((SELECT json_agg(s) FROM (
+      SELECT coalesce(a.name,'Pilot-' || left(r.pilot,4)) AS name,
+             r.best_ms AS ms,r.best_ship AS ship
+      FROM apogee.race_scores r LEFT JOIN apogee.accounts a ON a.pilot=r.pilot
+      WHERE r.target=$1 AND r.best_ms IS NOT NULL
+      ORDER BY r.best_ms,r.achieved,r.pilot LIMIT 5
+    ) s),'[]') AS best`;
+
 function validate(w) {
   if (
     !w ||
@@ -66,6 +112,7 @@ export default async function handler(req, res) {
   res.setHeader("Access-Control-Allow-Headers", "Content-Type");
   if (req.method === "OPTIONS") return res.status(204).end();
   if (!["GET", "POST"].includes(req.method)) return res.status(405).end();
+  let accepted;
   let pilot = "",
     target = "";
   try {
@@ -82,6 +129,11 @@ export default async function handler(req, res) {
       if (typeof b?.pilot !== "string" || !/^[a-f0-9]{48}$/.test(b.pilot))
         return res.status(400).end();
       pilot = createHash("sha256").update(b.pilot).digest("hex");
+      if (b.session) {
+        const account = await resolveSession(pool, b.session);
+        if (!account) return res.status(401).end();
+        pilot = account.pilot;
+      }
       if (b.cmd && typeof b.with === "string") {
         await play(pool, pilot, b);
         if (["move", "shoot", "yield"].includes(b.cmd)) {
@@ -118,7 +170,8 @@ export default async function handler(req, res) {
           typeof b.target === "string" && /^[a-z0-9]{1,41}$/.test(b.target)
             ? b.target
             : "earth";
-        await pool.query(
+        const limit = courses.has(target) ? 32767 : 999;
+        const presence = await pool.query(
           `INSERT INTO apogee.pilots AS p(pilot,seen,target,ship,x,y,z,available) VALUES($1,now(),$2,$3,$4,$5,$6,$7)
       ON CONFLICT(pilot) DO UPDATE SET seen=now(),target=excluded.target,ship=excluded.ship,x=excluded.x,y=excluded.y,z=excluded.z,available=excluded.available,
       invite=CASE WHEN excluded.target=p.target AND excluded.available THEN p.invite END,
@@ -129,13 +182,16 @@ export default async function handler(req, res) {
             pilot,
             target,
             Math.min(2, Math.max(0, coord(b.ship))),
-            coord(b.x),
-            coord(b.y),
-            coord(b.z),
+            coord(b.x, limit),
+            coord(b.y, limit),
+            coord(b.z, limit),
             b.available === true,
             typeof b.ack === "string" ? b.ack : null,
           ],
         );
+        if (presence.rowCount && courses.has(target) && b.race) {
+          accepted = await race(pilot, target, b);
+        }
       } else if (b.leave === true) {
         await pool.query(
           "UPDATE apogee.pilots SET seen='epoch' WHERE pilot=$1",
@@ -160,12 +216,16 @@ export default async function handler(req, res) {
       (available AND arena->>'result' IS DISTINCT FROM 'live') AS available,
       coalesce(invite=left($2::text,10) AND until_at>now(),false) AS challenge
       FROM apogee.pilots WHERE pilot!=$2 AND seen>now()-interval '20 seconds'
-      ORDER BY challenge DESC,seen DESC LIMIT 48) r),'[]') AS radar`,
+      ORDER BY challenge DESC,seen DESC LIMIT 48) r),'[]') AS radar
+    ${courses.has(target) ? podium : ""}`,
       [target, pilot],
     );
-    res
-      .status(200)
-      .json({ ...result, clock: Date.now(), tag: pilot.slice(0, 10) });
+    res.status(200).json({
+      ...result,
+      accepted,
+      clock: Date.now(),
+      tag: pilot.slice(0, 10),
+    });
   } catch (e) {
     console.error("Sync failure", e.code);
     res.status(503).json({ error: "Unavailable" });

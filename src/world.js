@@ -1,5 +1,8 @@
 import { runWorld } from "./run.js";
-import { citadel, fleet, wreckage } from "./fleet.js";
+import { citadel } from "./bastion.js";
+import { launchModel } from "./rockets.js";
+import { makeFighter, animateFighter } from "./hangar.js";
+import { fleet, wreckage } from "./fleet.js";
 import { roadster } from "./roadster.js";
 import { horizon, skyShader } from "./horizon.js";
 import * as T from "three";
@@ -11,6 +14,7 @@ import {
   clamp,
   mix,
   group,
+  mat,
   glow,
   box,
   cyl,
@@ -18,14 +22,7 @@ import {
   ring,
   rod,
   bitmap,
-  sign,
   batch,
-  white,
-  dark,
-  alloy,
-  led,
-  red,
-  launchModel,
   capsule,
   satellite,
   enemy,
@@ -34,7 +31,7 @@ import { cockpit, station } from "./interiors.js";
 export const asset = (name) => window.AP_ASSETS?.[name] || "assets/" + name;
 const textures = {},
   loader = new T.TextureLoader();
-const texture = (name, srgb = true) => {
+export const texture = (name, srgb = true) => {
   if (!textures[name]) {
     const t = (textures[name] = loader.load(asset(name + ".webp")));
     if (srgb) t.colorSpace = T.SRGBColorSpace;
@@ -112,7 +109,7 @@ function vaporTexture() {
 }
 const halo = haloTexture(),
   smoke = vaporTexture();
-function sprite(p, col, x, y, z, w, h = w, fog = false) {
+export function sprite(p, col, x, y, z, w, h = w, fog = false) {
   const s = new T.Sprite(
     new T.SpriteMaterial({
       map: fog ? smoke : halo,
@@ -228,114 +225,692 @@ function orbitalBody(scene) {
   return { globe, sphere, set, uniforms };
 }
 function ground(scene) {
-  let g = group(scene),
-    tower = group(g, 3.16, 0, 0),
-    light = glow(0xffcc88);
-  const asphalt = new T.MeshStandardMaterial({
-    map: bitmap(512, 512, (c) => {
-      c.fillStyle = "#484a51";
-      c.fillRect(0, 0, 512, 512);
-      for (let i = 0; i < 6000; i++) {
-        c.fillStyle = Math.random() < 0.5 ? "#00000023" : "#ffffff16";
-        c.fillRect(Math.random() * 512, Math.random() * 512, 1, 1);
+  const g = group(scene),
+    works = group(g);
+  const frame = mat(0x697986, 0.57, 0.45),
+    darkSteel = mat(0x303847, 0.38, 0.49),
+    cladding = mat(0xc9d2d7, 0.28, 0.59);
+  const whitePaint = mat(0xe7e6dc, 0.12, 0.6),
+    warning = 0xe5ab48,
+    redLead = 0x9d3930;
+  const sodium = glow(0xffcf88),
+    neon = glow(0xe4f6ff),
+    redLamp = glow(0xff4032);
+  const beacons = [];
+  function beacon(x, y, z, w = 1) {
+    const s = sprite(g, 0xff391e, x, y, z, w);
+    beacons.push(s);
+  }
+  // Map the corrugated cladding, raised joints, service panels and scuffing
+  // once per finish. A small bump component keeps the shadows soft at distance.
+  function finish(kind) {
+    const siding = kind === "siding",
+      slab = kind === "slab";
+    const map = bitmap(512, 256, (c, w, h) => {
+      c.fillStyle = siding ? "#aebbc4" : slab ? "#6b7177" : "#424f5b";
+      c.fillRect(0, 0, w, h);
+      for (let i = 0; i < 512; i += siding ? 8 : 32) {
+        c.fillStyle = siding ? "#ffffff35" : "#f2ffff10";
+        c.fillRect(i + 1, 0, siding ? 2 : 24, h);
+        c.fillStyle = siding ? "#06153361" : "#04081830";
+        c.fillRect(i + 6, 0, 2, h);
       }
-      c.strokeStyle = "#30323a";
-      for (let i = 0; i < 512; i += 64) c.strokeRect(i, 0, 64, 512);
-      c.beginPath();
-      c.arc(256, 256, 158, 0, TAU);
-      c.strokeStyle = "#d2bc81";
-      c.lineWidth = 2;
-      c.stroke();
-    }),
-    roughness: 0.8,
+      for (let i = 0; i < 2200; i++) {
+        c.fillStyle = Math.random() > 0.5 ? "#fff0c319" : "#14152325";
+        c.fillRect(
+          Math.random() * w,
+          Math.random() * h,
+          Math.random() * 7,
+          Math.random() * 2,
+        );
+      }
+      for (let i = 0; i <= 512; i += 128) {
+        c.fillStyle = "#18232d9a";
+        c.fillRect(i, 0, 3, h);
+        c.fillStyle = "#eff5ff50";
+        c.fillRect(i + 3, 0, 2, h);
+        for (let j = 12; j < h; j += 21) {
+          c.fillStyle = "#1017297b";
+          c.fillRect(i + 7, j, 3, 3);
+        }
+      }
+      const shadow = c.createLinearGradient(0, 0, 0, h);
+      shadow.addColorStop(0, "#040e2359");
+      shadow.addColorStop(0.14, "#19202a08");
+      shadow.addColorStop(0.7, "#19202a11");
+      shadow.addColorStop(1, "#01091991");
+      c.fillStyle = shadow;
+      c.fillRect(0, 0, w, h);
+      if (!slab && !siding) {
+        c.fillStyle = "#101e2b";
+        c.fillRect(0, 56, w, 6);
+        c.fillRect(0, h - 28, w, 11);
+        c.fillStyle = "#eca648";
+        c.fillRect(0, 9, w, 5);
+        c.fillRect(0, 17, w, 2);
+        for (let i = 0; i < 4; i++) {
+          c.fillStyle = "#b49e61";
+          c.fillRect(i * 128 + 17, 35, 27, 9);
+          c.fillStyle = "#121a24";
+          c.fillRect(i * 128 + 18, 90, 94, 105);
+          for (let j = 0; j < 14; j++) {
+            c.fillStyle = "#445565";
+            c.fillRect(i * 128 + 19, 91 + j * 7.28, 92, 4.76);
+          }
+        }
+      }
+    });
+    return new T.MeshStandardMaterial({
+      map,
+      bumpMap: map,
+      bumpScale: 0.036,
+      metalness: slab ? 0.1 : 0.397,
+      roughness: slab ? 0.828 : 0.667,
+    });
+  }
+  const siding = finish("siding"),
+    slab = finish("slab"),
+    grille = finish("deck");
+  const asphalt = bitmap(1536, 1536, (c, w, h) => {
+    c.fillStyle = "#5c6366";
+    c.fillRect(0, 0, w, h);
+    c.translate(w * 0.5, h * 0.5);
+    c.scale(w / 98, h / 98);
+    const area = (x, z, l, d, col) => {
+      c.fillStyle = col;
+      c.fillRect(x - l * 0.5, z - d * 0.5, l, d);
+    };
+    for (let i = 0; i < 34; i++)
+      for (let j = 0; j < 34; j++) {
+        area(
+          (i - 17) * 3,
+          (j - 17) * 3,
+          2.966,
+          2.966,
+          `rgba(200,204,205,${0.039 + Math.random() * 0.16})`,
+        );
+      }
+    for (let i = 0; i < 4; i++) {
+      c.rotate(PI * 0.5);
+      area(0, 32, 8, 35, "#43484e");
+      area(-3.9, 32, 0.08, 35, "#c9bfa9");
+      area(3.9, 32, 0.08, 35, "#c9bfa9");
+      for (let j = 0; j < 15; j++) area(0, 15 + j * 2.45, 0.14, 1.3, "#d4ad6d");
+      for (let side of [-1, 1]) {
+        area(3.66 * side, 32, 0.045, 35, "#d1c6a9");
+        area(3.47 * side, 32, 0.056, 35, "#b19e65");
+        area(4.09 * side, 32, 0.11, 35, "#181f2b");
+        for (let k = 0; k < 76; k++) {
+          const v = (Math.random() - 0.5) * 0.51;
+          area(
+            (1.36 + (k % 2) * 1.03 + v) * side,
+            29 + Math.random() * 5,
+            0.106 + Math.random() * 0.076,
+            16 + Math.random() * 12,
+            "#11141c11",
+          );
+        }
+        for (let j = 0; j < 3; j++) {
+          const z = 24 + j * 9;
+          area(1.967 * side, z, 0.122, 2, "#d8cbb1");
+          for (let turn of [-1, 1]) {
+            c.save();
+            c.translate(1.967 * side + turn * 0.295, z - 0.597 * side);
+            c.rotate(-side * turn * 0.692);
+            area(0, 0, 0.135, 0.99, "#d8cbb1");
+            c.restore();
+          }
+        }
+      }
+      for (let j = 0; j < 16; j++)
+        area(-3.29 + j * 0.442, 17.619, 0.247, 1.51, "#c6c1ae");
+      area(0, 16.531, 7.36, 0.117, "#decca4");
+      area(0, 18.64, 7.36, 0.117, "#decca4");
+      area(0, 10, 19, 0.085, "#dfbb79");
+      area(0, 11, 19, 0.045, "#dfbb79");
+      area(0, 11.11, 19, 0.045, "#dfbb79");
+      for (let j = 0; j < 23; j++) {
+        c.save();
+        c.translate(-8.99 + j * 0.81, 10.5);
+        c.rotate(-0.64);
+        area(0, 0, 0.256, 1.23, "#d6a53c");
+        c.restore();
+      }
+      area(-11, 0, 1.89, 22, "#34393b");
+      for (let j = 0; j < 75; j++)
+        area(-11, j * 0.29 - 10.87, 1.88, 0.18, "#51585e");
+    }
+    area(0, 0, 12, 16, "#343c40");
+    const shadow = (x, z, l, r) => {
+      c.save();
+      c.translate(x, z);
+      c.rotate(0.224);
+      c.scale(r, l);
+      const grad = c.createLinearGradient(0, 0, 0, 1);
+      grad.addColorStop(0, "#040711b8");
+      grad.addColorStop(0.85, "#0308135e");
+      grad.addColorStop(1, "#02031100");
+      area(0, 0.5, 1, 1, grad);
+      c.restore();
+    };
+    shadow(3.1, -0.5, 35, 3.8);
+    shadow(0, 0, 39, 0.94);
+    shadow(0, -1.5, 13, 9.3);
+    for (let side of [-1, 1]) {
+      shadow(17 * side, -11, 11, 6.53);
+      shadow(25 * side, -18, 10, 14);
+    }
+    const pixels = c.getImageData(0, 0, w, h),
+      a = pixels.data;
+    for (let i = 0; i < a.length; i += 4) {
+      const n = (Math.random() - 0.5) * 23;
+      a[i] += n;
+      a[i + 1] += n;
+      a[i + 2] += n;
+    }
+    c.putImageData(pixels, 0, 0);
   });
-  cyl(g, asphalt, 0, -8.7, 0, 17, 0.92, 14, 48);
-  for (let i = 0; i < 18; i++) {
-    const p = group(g);
-    p.rotation.y = (i * PI) / 9;
-    box(p, alloy, 0, -7.4, 2.1, 0.18, 2, 0.19);
-    rod(p, alloy, [0, -6.69, 2.1], [0.81, -8.1, 2.1], 0.051);
-    for (let j = 0; j < 3; j++)
-      rod(
-        p,
-        j === 0 ? 0xc6a053 : alloy,
-        [1.44 + j * 0.12, -8.13, 1.3],
-        [1.44 + j * 0.12, -8.13, 9.43],
-        0.041,
-      );
-    if (i % 3 === 0) {
-      cyl(p, alloy, 0, -5.56, 13, 0.065, 5.3);
-      box(p, light, 0, -2.9, 13, 0.68, 0.38, 0.14);
-    }
-  }
-  for (let r = 0; r < 4; r++) {
-    const p = group(g);
-    p.rotation.y = (r * PI) / 2;
-    box(p, 0x535469, 0, -9.18, 18, 1.05, 0.15, 16);
-    for (let i = 0; i < 8; i++)
-      box(p, light, 0.55, -9.07, 10 + i * 2, 0.074, 0.09, 0.13);
-  }
-  for (let i = 0; i < 12; i++) {
-    const x = i * 0.62 - 9;
-    cyl(g, alloy, x, -7.12, -6, 0.245, 1.46);
-    ball(g, white, x, -6.43, -6, 0.25);
-  }
-  for (let i = 0; i < 8; i++) {
-    rod(
-      tower,
-      dark,
-      [-0.6 + i * 0.1, -7, -0.67],
-      [-0.6 + i * 0.1, 5.6, -0.67],
-      0.071,
-    );
-    box(tower, alloy, 0, i * 1.5 - 6, -0.85, 1.5, 0.51, 0.16);
-  }
-  cyl(g, alloy, 0, -7.65, 0, 2.24, 1);
-  for (let i = 0; i < 11; i++) {
-    let y = -7.55 + i * 1.19;
-    box(tower, trim(), 0, y, 0, 2.48, 0.093, 2.22);
-    box(tower, light, 0, y + 0.142, 1.02, 1.6, 0.049, 0.03);
-    for (let j = 0; j < 4; j++) {
-      let p = group(tower);
-      p.rotation.y = (j * PI) / 2;
-      rod(p, alloy, [-1, y, 1], [1, y + 1.19, 1], 0.047);
-      rod(p, alloy, [1, y, 1], [-1, y + 1.19, 1], 0.047);
-      rod(p, dark, [1, y, 1], [1, y + 1.19, 1], 0.098);
-      rod(p, alloy, [-1, y + 0.27, 1.115], [1, y + 0.27, 1.115], 0.017);
-    }
-  }
-  function trim() {
-    return 0x454954;
-  }
-  for (let j = 0; j < 4; j++) {
-    const p = group(g);
-    p.rotation.y = (j * PI) / 2;
-    for (let i = 0; i < 11; i++) {
-      let x = (i - 5) * 0.81;
-      rod(p, alloy, [x, -8.1, 5], [x, -8.1, 8.75], 0.087);
-      cyl(p, alloy, x, -7.65, 8.75, 0.283, 1.36);
-      ball(p, white, x, -6.97, 8.75, 0.287, 0.15, 0.287);
-    }
-    for (let k = 0; k < 4; k++) {
-      let p2 = group(p, k * 2.7 + 9, 0, 49);
-      cyl(p2, alloy, 0, -7.41, 0, 1.21, 3.8);
-      ball(p2, white, 0, -5.5, 0, 1.22, 0.5, 1.22);
-      ring(p2, dark, 0, -6.22, 0, 1.21, 0.037).rotation.x = PI / 2;
-    }
-  }
-  for (let i of [-1, 1])
-    for (let j of [-1, 1]) {
-      const x = i * 12,
-        z = j * 10;
-      cyl(g, alloy, x, 0, z, 0.08, 17, 0.03);
-      ball(g, red, x, 8.5, z, 0.127);
-      rod(g, alloy, [x, 8.44, z], [-x, 8.44, z], 0.013);
-    }
-  batch(g);
+  const apron = new T.Mesh(
+    new T.PlaneGeometry(98, 98),
+    new T.MeshStandardMaterial({
+      map: asphalt,
+      bumpMap: asphalt,
+      bumpScale: 0.061,
+      roughness: 0.92,
+    }),
+  );
+  apron.position.y = -9.096;
+  apron.rotation.x = -PI / 2;
+  g.add(apron);
 
-  for (let i = 0; i < 12; i++)
-    sprite(g, 0xffaf5c, 3.4, -7.38 + i * 1.18, 1.28, 1.8);
-  return { g };
+  // Mobile launch platform, exhaust trench, perimeter catwalks and feeds.
+  box(works, grille, 0, -8.733, 0, 10.4, 0.74, 12.7);
+  for (let side of [-1, 1]) {
+    box(works, grille, side * 2.883, -7.737, 0, 3.866, 1.25, 8.35);
+    box(works, slab, side * 3.395, -8.17, 0, 3.776, 0.83, 11.78);
+    box(works, darkSteel, side * 2.98, -7.173, 0, 4, 0.146, 8.633);
+    box(works, darkSteel, side * 1.17, -7.589, 0, 0.37, 1.46, 3.6);
+    box(works, frame, side * 2.906, -7.49, 4.22, 3.277, 0.38, 0.12);
+    box(works, warning, side * 2.906, -7.421, 4.29, 3.3, 0.048, 0.045);
+    for (let i = 0; i <= 9; i++) {
+      let x = side * (1.345 + i * 0.35);
+      box(works, darkSteel, x, -7.675, 4.205, 0.07, 1.095, 0.087);
+      box(works, warning, x, -6.955, 4.23, 0.019, 0.295, 0.018);
+    }
+    for (let i = 0; i < 2; i++)
+      box(
+        works,
+        warning,
+        side * 2.924,
+        -6.849 - 0.102 * i,
+        4.233,
+        3.34,
+        0.014,
+        0.014,
+      );
+    for (let j = 0; j < 4; j++) {
+      const x = side * (5.33 + j * 0.28);
+      rod(
+        works,
+        j === 0 ? redLead : cladding,
+        [x, -8.52, -14],
+        [x, -8.52, 10],
+        0.106,
+        10,
+      );
+      for (let z of [-12, -6, -2, 2, 6, 9])
+        cyl(works, frame, x, -8.748, z, 0.114, 0.511, 0.11, 8);
+      rod(works, frame, [x, -8.49, 9.98], [x, -9.065, 10.44], 0.103, 8);
+    }
+    for (let i = 0; i < 6; i++)
+      box(works, slab, side * 5.243, -8.851, 14 + i * 2.11, 0.41, 0.42, 1.73);
+    // Service yard stacks and insulated pressure vessels.
+    for (let j = 0; j < 4; j++) {
+      const x = side * (14.712 + j * 1.529),
+        z = -10.64;
+      cyl(works, cladding, x, -7.691, z, 0.693, 2.83, 0.693, 20);
+      ball(works, whitePaint, x, -6.293, z, 0.695, 0.3, 0.695);
+      for (let y of [-8.44, -6.864])
+        cyl(works, frame, x, y, z, 0.71, 0.05, 0.71, 20);
+      cyl(works, frame, x, -5.985, z, 0.111, 0.202, 0.111, 10);
+      rod(works, darkSteel, [x, -5.876, z], [x, -5.876, z - 1.42], 0.06, 8);
+      rod(
+        works,
+        darkSteel,
+        [x, -5.876, z - 1.41],
+        [x, -8.762, z - 1.41],
+        0.06,
+        8,
+      );
+    }
+    rod(
+      works,
+      cladding,
+      [side * 14.275, -8.737, -10.984],
+      [side * 5.194, -8.737, -10.984],
+      0.13,
+      10,
+    );
+    box(works, siding, side * 24, -7.94, -19, 10.5, 2.4, 6);
+    box(works, frame, side * 24, -6.708, -19, 10.7, 0.18, 6.2);
+    for (let i = -6; i <= 6; i++) {
+      box(
+        works,
+        darkSteel,
+        side * 24 + i * 0.781,
+        -7.347,
+        -15.977,
+        0.69,
+        0.32,
+        0.073,
+      );
+      if (i % 4 === 0)
+        box(
+          works,
+          sodium,
+          side * 24 + i * 0.781,
+          -7.351,
+          -15.935,
+          0.645,
+          0.29,
+          0.02,
+        );
+    }
+    const sphere = group(works, side * 10.79, -7.1, -19);
+    ball(sphere, whitePaint, 0, 0, 0, 1.793);
+    cyl(sphere, frame, 0, -0.441, 0, 1.766, 0.09, 1.78, 24);
+    for (let i = 0; i < 6; i++) {
+      const t = (i * TAU) / 6;
+      cyl(
+        sphere,
+        frame,
+        Math.cos(t) * 1.316,
+        -1.39,
+        Math.sin(t) * 1.316,
+        0.088,
+        1.37,
+        0.088,
+        8,
+      );
+    }
+  }
+  box(works, darkSteel, 0, -7.122, 0, 2.39, 0.14, 2.416);
+  for (let z of [-2.144, 2.144])
+    box(works, frame, 0, -7.313, z, 3.2, 0.41, 0.53);
+
+  // Trussed launch umbilical tower. All static pieces share material batches.
+  const tower = group(works, 3.051, 0, -0.77),
+    top = 5.52;
+  box(tower, grille, 0.34, -0.726, -0.145, 0.747, 12.86, 1.159);
+  for (let j = 0; j < 11; j++) {
+    const y = -7.08 + j * 1.145;
+    box(tower, frame, 0, y, 0, 1.952, 0.107, 1.937);
+    box(tower, darkSteel, 0, y - 0.089, 0, 1.891, 0.093, 1.89);
+    box(
+      tower,
+      j % 3 ? neon : sodium,
+      -0.15,
+      y - 0.063,
+      0.976,
+      1.27,
+      0.046,
+      0.017,
+    );
+    for (let side of [-1, 1]) {
+      box(tower, warning, side * 0.891, y + 0.153, 0.955, 0.022, 0.28, 0.019);
+      box(tower, frame, side * 0.891, y + 0.166, 0.941, 0.071, 0.328, 0.068);
+    }
+    box(tower, warning, 0, y + 0.285, 0.957, 1.857, 0.017, 0.024);
+    for (let i = 0; i < 4; i++) {
+      const p = group(tower);
+      p.rotation.y = (i * PI) / 2;
+      rod(p, frame, [-0.818, y, 0.825], [0.818, y + 1.145, 0.825], 0.049, 6);
+      rod(p, frame, [0.818, y, 0.825], [-0.818, y + 1.145, 0.825], 0.036, 6);
+      box(p, cladding, 0.825, y + 0.567, 0.825, 0.114, 1.148, 0.111);
+    }
+    if (j === 3 || j === 8)
+      box(tower, whitePaint, 0, y + 0.524, -0.801, 1.724, 0.7, 0.562);
+  }
+  for (let i = 0; i < 7; i++) {
+    const x = 0.983 + i * 0.137;
+    cyl(
+      tower,
+      i === 0 || i === 3 ? redLead : cladding,
+      x,
+      -1.341,
+      -0.14,
+      0.056,
+      11.654,
+      0.056,
+      9,
+    );
+    for (let y of [-6.4, -3.3, 0.0, 2.91])
+      box(tower, frame, x, y, -0.14, 0.158, 0.087, 0.17);
+  }
+  box(tower, whitePaint, 0, top - 0.226, 0, 1.68, 0.754, 1.79);
+  box(tower, darkSteel, 0, top - 0.14, 0.911, 1.542, 0.21, 0.062);
+  for (let x of [-0.61, -0.32, -0.02, 0.35, 0.64])
+    box(tower, neon, x, top - 0.14, 0.952, 0.207, 0.132, 0.026);
+  box(tower, cladding, 0, top + 0.184, 0, 2.152, 0.133, 2.17);
+  for (let i = 0; i < 2; i++) {
+    const x = i ? -0.696 : 0.72,
+      h = i ? 1.124 : 2.56;
+    cyl(tower, whitePaint, x, top + 0.19 + 0.5 * h, -0.33, 0.056, h, 0.028, 10);
+    cyl(tower, redLamp, x, top + 0.19 + h, -0.33, 0.061, 0.092, 0.061, 10);
+    beacon(x + 3.051, top + 0.19 + h, -1.1, 0.88);
+  }
+  // Retract as a separate unit before the vehicle climbs past the tower.
+  const arm = group(g, 2.207, 0, -0.421);
+  for (let y of [5.267, 1.918, -3.18]) {
+    const crew = y > 5,
+      end = crew ? 1.697 : 1.602;
+    box(
+      arm,
+      crew ? whitePaint : frame,
+      -end * 0.5,
+      y,
+      0,
+      end,
+      crew ? 0.451 : 0.103,
+      crew ? 0.58 : 0.307,
+    );
+    box(arm, darkSteel, -end, y, 0, 0.109, crew ? 0.458 : 0.162, 0.626);
+    for (let j = 0; j < 8; j++) {
+      const x = (-end * (j + 0.5)) / 8;
+      box(arm, darkSteel, x, y, 0.305, 0.037, crew ? 0.462 : 0.373, 0.033);
+      if (crew) box(arm, frame, x + 0.09, y, 0.304, 0.13, 0.142, 0.019);
+    }
+    if (!crew)
+      rod(arm, frame, [-0.04, y - 0.719, 0], [-end * 0.94, y, 0], 0.044, 6);
+  }
+  batch(arm);
+  for (let [x, z, height] of [
+    [-13.35, -14.24, 21.3],
+    [15.72, -9.88, 19.7],
+    [29.24, 18.48, 20.86],
+    [-17.77, 15.675, 19.3],
+  ]) {
+    const mast = group(works, x, -9.11, z);
+    for (let side of [-1, 1]) {
+      rod(
+        mast,
+        cladding,
+        [side * 0.531, 0, 0],
+        [side * 0.103, height - 4.1, 0],
+        0.074,
+        7,
+      );
+      for (let j = 0; j < 12; j++) {
+        const t = j / 12,
+          t2 = (j + 1) / 12;
+        rod(
+          mast,
+          frame,
+          [side * (0.531 - 0.428 * t), t * (height - 4.1), 0],
+          [-side * (0.531 - 0.428 * t2), t2 * (height - 4.1), 0],
+          0.025,
+          5,
+        );
+      }
+    }
+    cyl(mast, whitePaint, 0, height - 2.084, 0, 0.142, 4.21, 0.062, 10);
+    cyl(mast, redLamp, 0, height, 0, 0.077, 0.124, 0.077, 10);
+    beacon(x, height - 9.11, z, 1.3);
+  }
+  // Service yard. The hangars share a road to the west and a staggered row
+  // of hangar doors. Do not scatter buildings over the distant orthophoto.
+  for (let i = 0; i < 8; i++) {
+    const x = (i % 2 ? 1 : -1) * (12 + (i >> 1) * 8.68),
+      z = i % 2 ? -36 : -32,
+      h = 1.81 + ((i * 3.78) % 1) * 1.58;
+    box(works, siding, x, -9.14 + h * 0.5, z, 7.36, h, 6.51);
+    box(works, frame, x, -9.11 + h, z, 7.607, 0.151, 6.766);
+    box(works, grille, x, -9.21 + h * 0.5, z + 3.263, 2.944, h * 0.842, 0.054);
+    box(works, frame, x - 2, -9.025 + h, z, 1.66, 0.44, 1.94);
+    for (let j = 0; j < 4; j++)
+      box(
+        works,
+        neon,
+        x - 1.42 + j * 0.929,
+        -9.121 + h * 0.768,
+        z + 3.345,
+        0.694,
+        0.099,
+        0.047,
+      );
+  }
+  for (let side of [-1, 1]) {
+    const x = side * 10.79;
+    ring(works, frame, x, -7.211, -19, 1.848, 0.047, 28).rotation.x = PI / 2;
+    cyl(works, frame, x, -5.24, -19, 0.284, 0.145, 0.284, 14);
+    rod(
+      works,
+      cladding,
+      [x, -5.169, -19],
+      [x + side * 2.013, -5.169, -19],
+      0.06,
+      9,
+    );
+    rod(
+      works,
+      cladding,
+      [x + side * 2.013, -5.169, -19],
+      [x + side * 2.013, -8.92, -19],
+      0.06,
+      9,
+    );
+    for (let j = -1; j <= 1; j++) {
+      box(works, frame, side * 5.15, -7.277, j * 3.38, 0.141, 2.92, 0.166);
+      box(works, cladding, side * 5.15, -5.89, j * 3.38, 0.524, 0.338, 0.18);
+      box(
+        works,
+        neon,
+        side * 5.15,
+        -5.89,
+        j * 3.38 + 0.112,
+        0.482,
+        0.244,
+        0.04,
+      );
+      sprite(
+        g,
+        0xffe6be,
+        side * 5.15,
+        -5.89,
+        j * 3.38 + 0.184,
+        2.75,
+        1.35,
+      ).material.opacity = 0.8;
+    }
+    for (let i = 0; i < 10; i++) {
+      const x = side * (1.243 + i * 0.347),
+        z = 5.93;
+      box(works, frame, x, -8.194, z, 0.071, 0.541, 0.058);
+      if (i % 3 === 0)
+        box(works, sodium, x, -8.053, z + 0.042, 0.069, 0.061, 0.03);
+    }
+    for (let j = 0; j < 4; j++) {
+      const z = 4.031 - 0.423 * j;
+      box(works, cladding, side * 2.964, -7.084, z, 3.732, 0.064, 0.11);
+      box(
+        works,
+        darkSteel,
+        side * 2.964,
+        -7.062,
+        z - 0.083,
+        3.732,
+        0.056,
+        0.084,
+      );
+    }
+    for (let j = 0; j < 5; j++) {
+      const x = side * (1.657 + j * 0.234);
+      const mid = [x, -7.153, 1.527];
+      rod(
+        works,
+        j === 0 ? redLead : cladding,
+        [x, -7.153, -2.681],
+        mid,
+        0.076,
+        8,
+      );
+      rod(works, frame, mid, [x, -6.719, 1.644], 0.075, 8);
+      rod(works, darkSteel, [x, -6.719, 1.644], [x, -6.719, 2.168], 0.075, 8);
+    }
+    for (let i = 0; i < 12; i++) {
+      box(
+        works,
+        frame,
+        side * 3.935,
+        -9.016,
+        11 + i * 2.127,
+        0.054,
+        0.084,
+        0.162,
+      );
+      box(
+        works,
+        sodium,
+        side * 3.935,
+        -8.965,
+        11 + i * 2.127,
+        0.056,
+        0.036,
+        0.147,
+      );
+    }
+    for (let i = 0; i < 4; i++) {
+      const x = side * (0.834 + i * 0.173);
+      box(works, frame, x, -7.654, 5.936, 0.071, 1.402, 0.168);
+      rod(works, darkSteel, [x, -6.964, 5.91], [x, -6.964, 4.311], 0.052, 7);
+    }
+  }
+  batch(works);
+  // Project the actual equipment footprint onto the apron once. This keeps
+  // the broad sun shadows and thin truss details without a per-frame pass.
+  const canvas = asphalt.image,
+    ctx = canvas.getContext("2d");
+  ctx.resetTransform();
+  const shade = document.createElement("canvas");
+  shade.width = canvas.width;
+  shade.height = canvas.height;
+  const pen = shade.getContext("2d");
+  pen.translate(shade.width * 0.5, shade.height * 0.5);
+  pen.scale(shade.width / 98, shade.height / 98);
+  pen.fillStyle = "#040c1f";
+  for (let m of works.children) {
+    const a = m.geometry.attributes.position;
+    const project = (i) => {
+      const h = Math.max(0, a.getY(i) + 9.096);
+      return [a.getX(i) - h * 0.714, a.getZ(i) + h * 2.987];
+    };
+    for (let i = 0; i < a.count; i += 3) {
+      if (Math.max(a.getY(i), a.getY(i + 1), a.getY(i + 2)) < -9.04) continue;
+      const [a0, b0] = project(i),
+        [a1, b1] = project(i + 1),
+        [a2, b2] = project(i + 2);
+      if ((a1 - a0) * (b2 - b0) - (b1 - b0) * (a2 - a0) < 0.0008) continue;
+      pen.beginPath();
+      pen.moveTo(a0, b0);
+      pen.lineTo(a1, b1);
+      pen.lineTo(a2, b2);
+      pen.fill();
+    }
+  }
+  pen.rotate(0.235);
+  pen.fillRect(-0.46, 4, 0.92, 45);
+  ctx.globalAlpha = 0.567;
+  ctx.drawImage(shade, 0, 0);
+  ctx.globalAlpha = 1;
+  const margin = ctx.createRadialGradient(
+    canvas.width * 0.5,
+    canvas.height * 0.5,
+    500,
+    canvas.width * 0.5,
+    canvas.height * 0.5,
+    764,
+  );
+  margin.addColorStop(0, "#fff");
+  margin.addColorStop(1, "#fff0");
+  ctx.globalCompositeOperation = "destination-in";
+  ctx.fillStyle = margin;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.globalCompositeOperation = "source-over";
+  asphalt.needsUpdate = true;
+  apron.material.transparent = true;
+  apron.material.depthWrite = false;
+  apron.renderOrder = -12;
+  // Low coastal scrub breaks up the horizon. Billboards use a continuous
+  // silhouette so they blend into the late-afternoon haze from every azimuth.
+  const trees = bitmap(2048, 128, (c, w, h) => {
+    c.fillStyle = "#252f2c";
+    c.fillRect(0, h * 0.754, w, h * 0.255);
+    for (let i = 0; i < 2500; i++) {
+      const x = Math.random() * w;
+      const r = 5 + Math.random() * 13;
+      const y =
+        h *
+        (0.605 +
+          0.106 * Math.sin(0.014 * x) +
+          0.067 * Math.sin(0.044 * x) +
+          Math.random() * 0.227);
+      c.fillStyle = ["#202829", "#35362e", "#524333", "#343532", "#363939"][
+        i % 5
+      ];
+      c.beginPath();
+      c.arc(x, y, r, 0, TAU);
+      c.fill();
+      if (i % 7 === 0) {
+        c.fillStyle = "#242d2d";
+        c.fillRect(x - 1, y, 2, 34);
+        c.beginPath();
+        c.arc(x, y - 8, 0.69 * r, 0, TAU);
+        c.fill();
+      }
+    }
+  });
+  trees.wrapS = T.RepeatWrapping;
+  trees.repeat.set(3, 1);
+  const scrub = new T.MeshBasicMaterial({
+    map: trees,
+    side: T.DoubleSide,
+    transparent: true,
+    alphaTest: 0.008,
+    depthWrite: false,
+  });
+  for (let r of [51, 82, 117]) {
+    const belt = new T.Mesh(
+      new T.CylinderGeometry(r, r, 6.31, 80, 1, true),
+      scrub,
+    );
+    belt.position.y = -6.813;
+    belt.rotation.y = r * 0.348;
+    g.add(belt);
+  }
+  const marine = new T.FogExp2(0xcf9e87, 0.00756);
+  for (let i = 0; i < 4; i++) {
+    sprite(
+      g,
+      i % 2 ? 0xa9d6ff : 0xffc672,
+      3.05,
+      -5.94 + 3.435 * i,
+      0.213,
+      1.61,
+      0.737,
+    ).material.opacity = 0.8;
+  }
+  return {
+    g,
+    update(age, progress, alt, base) {
+      scrub.opacity = (base === 2 ? 0.29 : 0.745) * (1 - ease(alt / 0.046));
+      marine.density = 0.00756 * (1 - ease(alt / 0.147));
+      scene.fog = marine;
+      arm.rotation.y = -ease(progress) * 1.38;
+      for (let i = 0; i < beacons.length; i++)
+        beacons[i].material.opacity =
+          0.083 + 0.87 * Math.max(0, Math.sin(age * 3.67 + i * 0.163)) ** 12;
+    },
+  };
 }
 function skybox(scene) {
   const { uniforms, update } = horizon(texture, (key) => {
@@ -448,7 +1023,7 @@ function jet(scene) {
     },
   };
 }
-export function engine(canvas) {
+export function createRenderer(canvas) {
   const renderer = new T.WebGLRenderer({
     canvas,
     antialias: true,
@@ -457,6 +1032,9 @@ export function engine(canvas) {
   });
   renderer.autoClear = false;
   renderer.localClippingEnabled = true;
+  return renderer;
+}
+export function engine(canvas, renderer = createRenderer(canvas)) {
   const scene = new T.Scene(),
     indoors = new T.Scene(),
     camera = new T.PerspectiveCamera(54, 1, 0.04, 6600),
@@ -512,7 +1090,7 @@ export function engine(canvas) {
   }
   const vapor = [],
     cloudbank = group(scene);
-  for (let i = 0; i < 112; i++)
+  for (let i = 0; i < 72; i++)
     vapor.push(sprite(cloudbank, 0xffd9be, 0, 0, 0, 8, 7, true));
   const companions = [],
     rivals = ships.map((item) => {
@@ -562,6 +1140,117 @@ export function engine(canvas) {
             return true;
         }
     return false;
+  }
+  // On a free approach, test the actual moving surfaces. Batches of adjacent
+  // triangles share a bounding box so the distant parts of a rotating habitat
+  // (or a satellite train) can be skipped. Geometry can be instanced.
+  const chunks = new WeakMap(),
+    tri = new T.Triangle(),
+    nearest = new V(),
+    inv = new T.Matrix4(),
+    localSphere = new T.Sphere();
+  function intersects(geometry, sphere) {
+    const attrs = geometry.attributes.position,
+      index = geometry.index?.array;
+    const count = index?.length ?? attrs.count;
+    if (!geometry.boundingSphere) geometry.computeBoundingSphere();
+    if (!geometry.boundingSphere.intersectsSphere(sphere)) return false;
+    if (!geometry.boundingBox) geometry.computeBoundingBox();
+    if (!geometry.boundingBox.intersectsSphere(sphere)) return false;
+    let partition = chunks.get(geometry);
+    if (!partition) {
+      partition = [];
+      for (let start = 0; start < count; start += 192) {
+        const bounds = new T.Box3(),
+          end = Math.min(start + 192, count);
+        for (let i = start; i < end; i++)
+          bounds.expandByPoint(
+            nearest.fromBufferAttribute(attrs, index ? index[i] : i),
+          );
+        partition.push({ bounds, start, end });
+      }
+      chunks.set(geometry, partition);
+    }
+    for (const { bounds, start, end } of partition) {
+      if (!bounds.intersectsSphere(sphere)) continue;
+      for (let i = start; i < end; i += 3) {
+        tri.a.fromBufferAttribute(attrs, index ? index[i] : i);
+        tri.b.fromBufferAttribute(attrs, index ? index[i + 1] : i + 1);
+        tri.c.fromBufferAttribute(attrs, index ? index[i + 2] : i + 2);
+        tri.closestPointToPoint(sphere.center, nearest);
+        if (sphere.containsPoint(nearest)) return true;
+      }
+    }
+    return false;
+  }
+  const probes = Array.from({ length: 5 }, () => new T.Sphere());
+  function contact(target, vehicle, isFighter) {
+    const nose = isFighter ? 1.17 : vehicle === ships[2] ? 1.076 : 0.81;
+    const sample = (i, x, y, radius) => {
+      const s = probes[i];
+      s.center
+        .set(x, y, 0)
+        .applyQuaternion(vehicle.quaternion)
+        .add(vehicle.position);
+      s.radius = radius;
+    };
+    sample(0, 0, nose, isFighter ? 0.297 : 0.411);
+    sample(1, 0, 0.126, 0.675);
+    sample(2, 0, -0.637, 0.659);
+    if (isFighter) {
+      sample(3, -0.863, -0.41, 0.331);
+      sample(4, 0.863, -0.41, 0.331);
+    }
+    let hit = false;
+    target.updateWorldMatrix(true, true);
+    target.traverseVisible((obj) => {
+      if (
+        hit ||
+        !obj.isMesh ||
+        !obj.geometry.attributes.position ||
+        (obj.material?.transparent && obj.material.opacity < 0.45)
+      )
+        return;
+      inv.copy(obj.matrixWorld).invert();
+      for (let i = 0; i < (isFighter ? 5 : 3); i++) {
+        if (
+          intersects(
+            obj.geometry,
+            localSphere.copy(probes[i]).applyMatrix4(inv),
+          )
+        ) {
+          hit = true;
+          break;
+        }
+      }
+    });
+    return hit;
+  }
+  // Flight capsules use local +Y for the nose, hangar airframes use -Z.
+  const interceptor = group(scene);
+  let custom, keyGear;
+  function airframe(gear, time, drive) {
+    const key = (gear?.ship ?? 0) + "/" + (gear?.color ?? "");
+    if (key !== keyGear) {
+      if (custom) {
+        interceptor.remove(custom);
+        custom.getObjectByName("Exhaust")?.material.dispose();
+      }
+      custom = makeFighter(gear?.ship, gear?.color);
+      keyGear = key;
+      const shape = new T.Box3();
+      custom.traverse((o) => {
+        if (!o.isMesh || o.name === "Exhaust") return;
+        if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+        shape.union(o.geometry.boundingBox);
+      });
+      const extent = shape.getSize(new V());
+      custom.scale.setScalar(3.35 / Math.max(1, extent.z, extent.x * 0.924));
+      custom.rotation.x = PI / 2;
+      interceptor.add(custom);
+    }
+    animateFighter(custom, time, drive);
+    return interceptor;
   }
   const guide = ring(scene, glow(0x69f3eb), 0, 0, 0, 0.4, 0.024);
   const objects = { iss, roadster: car, relay, starlink: chain, citadel: gate };
@@ -619,8 +1308,19 @@ export function engine(canvas) {
     const a = p === "ascent" ? t : 0,
       k = launch ? ease((a - 5) / 10) : 1;
     scene.visible = true;
+    interceptor.visible = false;
+    const useFighter =
+      p === "battle" ||
+      ((target === "deep" || target === "citadel") &&
+        ["space", "warp", "crash"].includes(p));
     const r = rockets[id],
-      ship = ships[id],
+      ship = useFighter
+        ? airframe(
+            s.gear,
+            age,
+            p === "warp" ? 1 : 0.29 + Math.max(0, s.nose) * 0.78,
+          )
+        : ships[id],
       local = s.offset || new V();
     for (let i = 0; i < 3; i++) {
       ships[i].visible = false;
@@ -666,33 +1366,69 @@ export function engine(canvas) {
       ground = groundScene.g;
     ground.visible = low;
     ground.position.y = -alt * 200;
-    cloudbank.visible = launch && alt < 1.6;
+    if (low)
+      groundScene.update(
+        age,
+        p === "count" ? t - 1.42 : p === "ascent" ? 1 : 0,
+        alt,
+        s.base,
+      );
+    else scene.fog = null;
+    cloudbank.visible = launch && !cam && a < 11;
     if (cloudbank.visible)
       vapor.forEach((v, i) => {
         const seed = (i * 783.463) % 1,
           j = (i * 513.772) % 1,
           b = (i * 57.318) % 1,
           plume = i < 42;
-        if (plume) {
-          const f = (a * 0.41 + seed) % 1;
+        const idle = p !== "ascent";
+        v.visible = idle ? i < 25 : plume ? alt < 1.6 : a > 0.41;
+        if (!v.visible) return;
+        if (!idle && !plume) {
+          // Lit condensation in the wake. Above the tropopause it thins out.
+          const f = (seed + age * 0.897) % 1;
+          const size = 1.54 + f * (3.74 + 4.15 * j);
+          const angle = ease((a - 3) / 19) * 1.32;
+          const dist = 9.83 + f * 39;
           v.position.set(
-            (i % 2 ? 1 : -1) * (0.3 + (4 + j * 10) * f),
-            -7 - alt * 200 + f * (2 + b * 4),
-            b * 6 - 3,
+            -Math.sin(angle) * dist + (j - 0.5) * size * 0.691,
+            -Math.cos(angle) * dist,
+            (b - 0.5) * size * 0.863,
+          );
+          v.material.opacity =
+            (0.71 - f * 0.55) *
+            ease(f * 7) *
+            ease((a - 0.41) * 2) *
+            (1 - ease((a - 6.88) / 4.09));
+          v.scale.set(size, size * 1.425, 1);
+          v.material.rotation = TAU * b + 0.024 * age;
+          v.material.color.set(f < 0.068 ? 0xffafa3 : 0xfaf1ee);
+        } else if (idle) {
+          // A shallow vent stream falls down the vehicle, drifting clear of the pad.
+          const f = (age * 0.241 + seed) % 1,
+            high = i < 10;
+          const size = (high ? 0.449 : 0.89) + f * (high ? 1.99 : 4.29);
+          v.position.set(
+            -0.35 - (0.17 + j * 0.71) * f * (high ? 2.48 : 5.7),
+            (high ? 1.49 : -4.971) - f * (high ? 2.49 : 2.387),
+            -0.154 + (b - 0.54) * f * 1.52,
+          );
+          v.material.opacity = (high ? 0.29 : 0.38) * Math.sin(f * PI);
+          v.scale.set(size, size * 0.719, 1);
+          v.material.rotation = TAU * b + 0.11 * age;
+          v.material.color.set(0xdde8f2);
+        } else {
+          const f = (a * 0.41 + seed) % 1;
+          const energy = ease((a + 0.093) * 1.84);
+          v.position.set(
+            (i % 2 ? 1 : -1) * (0.3 + (4 + j * 10) * f) * energy,
+            -7.49 - alt * 200 + f * (2 + b * 4) * energy,
+            (b * 6 - 3) * energy,
           );
           v.material.rotation = b * TAU + age * (j - 0.5) * 0.24;
-          v.scale.setScalar(2.61 + f * (9 + j * 6));
-          v.material.opacity = 0.95 * (1 - f * f);
-          v.material.color.set(f < 0.3 && a > 0 ? 0xffba70 : 0xd3c6b9);
-        } else {
-          v.position.set(
-            (j - 0.5) * 165,
-            (i < 83 ? b * 4 - 12 : 100 + b * 23) - alt * 200,
-            seed * -108 - 21,
-          );
-          v.scale.set(10 + b * 37, 2 + seed * 6, 1);
-          v.material.opacity = 0.29 * (1 - k);
-          v.material.rotation = j * 0.35;
+          v.scale.setScalar(1.015 + energy * (2.61 + f * (9 + j * 6)));
+          v.material.opacity = 0.93 * (1 - f * f) * energy;
+          v.material.color.set(f < 0.38 && a < 1.074 ? 0xffc48b : 0xe7d8c6);
         }
       });
     const sep = ease((a - 11) / 4),
@@ -704,6 +1440,7 @@ export function engine(canvas) {
       up = new V(0, 1, 0);
     const focus = new V(),
       offset = new V();
+    if (camera.view?.enabled) camera.clearViewOffset();
     camera.fov = realCam ? 79 : 52;
     camera.up.copy(up);
     camera.rotation.order = "YXZ";
@@ -725,7 +1462,7 @@ export function engine(canvas) {
           -Math.sin(m.rotation.y) * f * 4,
         );
       });
-      exhaust.jets.visible = a < 19;
+      exhaust.jets.visible = p === "ascent" && a < 19 && !realCam;
       exhaust.jets.position
         .copy(r.g.position)
         .addScaledVector(dir, a < 11 ? -7.06 : 2.68);
@@ -760,21 +1497,45 @@ export function engine(canvas) {
           "YXZ",
         );
       } else {
+        // A shifted frustum places the tower on the unobstructed side of
+        // preflight controls, then eases to a centered chase view at lift-off.
+        const framing = 1 - ease(a / 1.49);
+        const portrait = 1 - ease((aspect - 0.63) / 0.32);
+        const length = [13.61, 14.53, 14.84][id];
+        const heroRange = length / (mix(0.699, 0.441, portrait) * 0.974);
         const distance =
-          (23 - sep * 10 - release * 5) * zoom * (1 + (narrow - 1) * 0.52);
-        const theta = yaw + 0.15 + ease(a / 12) * 0.84 - release * 0.53;
+          mix(
+            (23 - sep * 10 - release * 5) * (1 + (narrow - 1) * 0.52),
+            heroRange,
+            framing,
+          ) * zoom;
+        const theta =
+          yaw +
+          0.15 +
+          ease(a / 12) * 0.84 -
+          release * 0.53 +
+          framing * (0.064 + 0.073 * Math.sin(age * 0.126));
         const el = clamp(
-          pitch - 0.09 + 0.65 * ease(a / 6.7) - 0.21 * k,
+          pitch - 0.09 - 0.127 * framing + 0.65 * ease(a / 6.7) - 0.21 * k,
           -1.37,
           1.37,
         );
-        focus.y = -0.83 + sep * 0.6;
+        focus.y = mix(-0.83 + sep * 0.6, [-0.21, 0.23, 0.395][id], framing);
         camera.position
           .setFromSphericalCoords(distance, PI / 2 - el, theta)
           .add(focus);
-        const vibration = (1 - ease(a / 5)) * 0.042;
+        const vibration = p === "ascent" ? (1 - ease(a / 5)) * 0.042 : 0;
         camera.position.x += vibration * Math.sin(age * 79);
         camera.position.y += vibration * Math.cos(age * 132);
+        if (framing > 0)
+          camera.setViewOffset(
+            aspect,
+            1,
+            -aspect * framing * mix(0.16, 0.199, portrait),
+            framing * mix(0.05, 0.24, portrait),
+            aspect,
+            1,
+          );
         camera.lookAt(focus);
       }
     } else {
@@ -783,15 +1544,21 @@ export function engine(canvas) {
         dock = p === "dock" || attached;
       ship.visible = !inside && !cam && p !== "editor";
       ship.scale.setScalar(1);
-      const isPlanet = !objects[target],
+      const isPlanet = !objects[target] && target !== "deep",
         zig = s.bank;
+      const rendezvous = target === "relay" || target === "starlink";
       ship.position.set(
-        dock ? 0 : -1.22 / narrow + zig * 0.36,
-        dock ? 0 : -1.16 + s.nose * 0.57,
+        dock
+          ? 0
+          : (rendezvous ? -0.714 : useFighter ? -0.436 : -1.22) / narrow +
+              zig * 0.36,
+        dock
+          ? 0
+          : (rendezvous ? -0.933 : useFighter ? -1.26 : -1.16) + s.nose * 0.57,
         -0.32 - s.nose * 0.46 * (dock ? 0 : 1),
       );
       ship.rotation.set(
-        -PI / 2 + s.nose * 0.4,
+        -PI / 2 + s.nose * 0.4 + (useFighter ? -0.113 : 0),
         zig * 0.35 - 0.24 * (dock ? 0 : 1),
         -zig * 0.4,
         "YXZ",
@@ -802,7 +1569,16 @@ export function engine(canvas) {
         camera.rotation.set(pitch, yaw + zig * 0.25, -zig * 0.18, "YXZ");
       } else {
         const elevation = clamp(
-          pitch + (dock ? 0.18 : near ? (isPlanet ? 0.345 : 0.185) : 0.07),
+          pitch +
+            (dock
+              ? 0.18
+              : useFighter && target === "citadel"
+                ? 0.116
+                : near
+                  ? isPlanet
+                    ? 0.345
+                    : 0.185
+                  : 0.07),
           -1.42,
           1.42,
         );
@@ -818,7 +1594,9 @@ export function engine(canvas) {
         focus.set(0, 0, attached ? -1.8 : -0.6);
         camera.position
           .setFromSphericalCoords(
-            (attached ? 7.2 : 7.6) * zoom * (1 + (narrow - 1) * 0.35),
+            (attached ? 7.2 : 7.6) *
+              zoom *
+              (1 + (narrow - 1) * (useFighter ? 0.584 : 0.35)),
             PI / 2 - elevation,
             side,
           )
@@ -869,7 +1647,8 @@ export function engine(canvas) {
       ship.position.lerp(modelPos, blend);
       ship.quaternion.slerp(modelRot, blend);
     }
-    wake.visible = ship.visible && (warp || (p === "space" && s.nose > 0.03));
+    wake.visible =
+      !useFighter && ship.visible && (warp || (p === "space" && s.nose > 0.03));
     if (wake.visible) {
       wake.position
         .copy(ship.position)
@@ -916,10 +1695,10 @@ export function engine(canvas) {
           -0.12,
           "YXZ",
         );
-        m.position.set(0.66 / narrow, 0.56, -4.63 * Math.pow(narrow, 1.64));
+        m.position.set(0.248 / narrow, -0.064, -5.46 * Math.pow(narrow, 1.51));
       }
       if (m === chain) {
-        m.position.set(0.1, 0.6, -6.8 * narrow);
+        m.position.set(0.018, -0.276, -6.8 * narrow);
         m.rotation.y = age * 0.08;
       }
       if (m === relay) {
@@ -941,9 +1720,12 @@ export function engine(canvas) {
     for (const belt of gate.children)
       if (belt.userData.spin) belt.rotation.y = age * belt.userData.spin;
     debris(s, ship, camera);
+    s.collision = false;
     if (p === "space" && m === iss) {
       s.range = Math.max(0, 24 * narrow + local.z - 1.6) / 0.255;
       s.collision = hullContact(ship);
+    } else if (p === "space" && m?.visible) {
+      s.collision = contact(m, ship, useFighter);
     }
     rivals.forEach((r) => (r.visible = false));
     if (p === "duel") {
@@ -1035,9 +1817,9 @@ export function engine(canvas) {
     });
     sun.intensity = inside ? 0 : 3.26;
     rim.intensity = inside ? 0 : 1.74;
-    ambient.intensity = inside ? 0.28 : launch ? 0.9 : 1.22;
-    sun.position.set(6, 5 * mix(0.24, 1, k), mix(-0.6, 3, k));
-    sun.color.set(warp ? 0x7ad4ff : launch ? 0xffbe83 : 0xffeed9);
+    ambient.intensity = inside ? 0.28 : launch ? 1.38 : 1.22;
+    sun.position.set(6, 5 * mix(0.24, 1, k), mix(-1.16, 3, k));
+    sun.color.set(warp ? 0x7ad4ff : launch ? 0xffcb99 : 0xffeed9);
     if (warp) rim.intensity += through * 6;
     camera.near = realCam ? 0.04 : low ? 0.46 : 0.12;
     camera.updateProjectionMatrix();

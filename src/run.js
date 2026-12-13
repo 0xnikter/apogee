@@ -140,7 +140,7 @@ export function move(s, dt, h, v) {
       f.pos = new V(
         (f.x + 0.25 * Math.sin(t * 1.52 + f.a)) * span() * 4.1,
         f.y * 2.55 + 0.58 * Math.sin(f.a + t * 1.78),
-        -4.8 - eta * 4.44,
+        -eta * 5.38,
       );
       if (eta < 1.6 && !f.aim) {
         f.aim = [r.x, r.y];
@@ -149,7 +149,15 @@ export function move(s, dt, h, v) {
       }
     }
     if (!f.done && eta <= 0) {
-      if (f.aim && Math.hypot(r.x - f.aim[0], r.y - f.aim[1]) < 0.56)
+      if (
+        f.pos &&
+        Math.hypot(f.pos.x - r.x * 3.52 * span(), f.pos.y - r.y * 2.36) < 1.25
+      ) {
+        r.pop.copy(f.pos);
+        r.blast = t;
+        damage(s, 54);
+        sound("burst", r.x);
+      } else if (f.aim && Math.hypot(r.x - f.aim[0], r.y - f.aim[1]) < 0.56)
         damage(s, 16);
       else add(r, 25);
       f.done = true;

@@ -1,5 +1,13 @@
 APOGEE / Image, model and software credits
 
+Starfire by Scott Buckley, www.scottbuckley.com.au, CC BY 4.0.
+https://www.scottbuckley.com.au/library/starfire/
+https://creativecommons.org/licenses/by/4.0/
+Transcoded to 128 kbps MP3 and cued at different times for launch and flight.
+
+Hangar Interior, Poly Haven. CC0. Used as a reflection and lighting environment.
+https://polyhaven.com/a/hangar_interior
+
 The ISS exterior is the International Space Station 3D Model by NASA Visualization Technology Applications and Development (VTAD). Optimized geometry and textures for real-time display.
 https://science.nasa.gov/resource/international-space-station-3d-model/
 

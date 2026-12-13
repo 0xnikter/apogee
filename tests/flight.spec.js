@@ -5,6 +5,7 @@ test("flight, camera controls, orbital rendezvous, ISS and custom planet", async
   const errors = [];
   page.on("pageerror", (err) => errors.push(err.message));
   await page.goto("/");
+  await page.locator("#launchMode").click();
   const click = async (selector) => page.locator(selector).click();
   const phase = async (value) =>
     expect(page.locator("body")).toHaveAttribute("data-phase", value, {
@@ -59,6 +60,7 @@ test("deep jump, ship change, impact, retry and mission controls", async ({
   const errors = [];
   page.on("pageerror", (err) => errors.push(err.message));
   await page.goto("/");
+  await page.locator("#launchMode").click();
   const click = (id) => page.locator(id).click({ timeout: 20000 });
   await click("#deep");
   await expect(page.locator("#course h3")).toHaveText("Deep Space");

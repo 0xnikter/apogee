@@ -17,6 +17,20 @@ if (!pilot) {
     localStorage.setItem(idKey, pilot);
   } catch {}
 }
+let session = null;
+try {
+  session = localStorage.getItem("apogee.session");
+} catch {}
+export const apiURL = (route) => url.replace("/sync", "/" + route);
+export const credentials = () => ({ pilot, ...(session ? { session } : {}) });
+export const useRemote = () => !local || window.AP_LOCAL_TEST === true;
+export function setSession(v) {
+  session = v || null;
+  try {
+    if (session) localStorage.setItem("apogee.session", session);
+    else localStorage.removeItem("apogee.session");
+  } catch {}
+}
 export function network(state, onData, onDisconnect) {
   let seq = 0,
     applied = 0,
@@ -24,19 +38,20 @@ export function network(state, onData, onDisconnect) {
     last = 0,
     wasPlaying = false;
   async function sync(op = null) {
-    if (local && !window.AP_LOCAL_TEST) {
+    if (!useRemote()) {
       onDisconnect();
       return false;
     }
+    if (state()?.arena) return;
     if (!op && (running || document.hidden)) return;
     const serial = ++seq;
     const current = state();
     const msg = op
-      ? { pilot, ...op }
+      ? { ...credentials(), ...op }
       : current
-        ? { pilot, ...current, play: true }
+        ? { ...credentials(), ...current, play: true }
         : wasPlaying
-          ? { pilot, leave: true }
+          ? { ...credentials(), leave: true }
           : null;
     if (!op) {
       running = true;
@@ -73,8 +88,11 @@ export function network(state, onData, onDisconnect) {
     }
   }
   function leave() {
-    if (!local && wasPlaying) {
-      navigator.sendBeacon?.(url, JSON.stringify({ pilot, leave: true }));
+    if (useRemote() && wasPlaying && !state()?.arena) {
+      navigator.sendBeacon?.(
+        url,
+        JSON.stringify({ ...credentials(), leave: true }),
+      );
       wasPlaying = false;
     }
   }

@@ -2,7 +2,28 @@
 
 A browser spaceflight game in English, built with Three.js, WebGL 2 and Web Audio. [Play on GitHub Pages](https://0xnikter.github.io/apogee/) or [open the Vercel build](https://apogee-sim.vercel.app/).
 
-Choose Falcon 9, SLS Block 1 or Soyuz-2.1a and a launch site. Follow the ascent, fly in orbit and select **Approach ISS → Engage jump**. Align with the cyan ring or switch on **Autopilot**. Choose **Enter ISS** after docking. You can float through the modules, take shortcuts to a hatch and look down at Earth through Cupola.
+## Play now
+
+Pick Kestrel, Vesper or Atlas. Paint the hull and choose a speed, shield or agility upgrade. **Play online** joins an open battle. Click the arena name for Earth orbit, Mars frontier or Lunar eclipse. If someone is already playing, the arena picker lists public rooms with the number of human pilots. **Friends → Create room** opens a private match and a link for friends. Guests can start instantly. **Sign in → Create a pilot** saves online XP and equipment across browsers. There is no email recovery.
+
+Up to eight pilots fly in each room. Labeled bots fill the field until five ships are flying and give way to new arrivals. Steer into range, hold fire and keep moving. The first to 10 eliminations or the leader after three minutes wins. Human kills earn 20 XP, bots 10 and winning 50. Every 100 XP advances a level. Bot practice works offline after the assets have loaded and awards no account XP. Collisions with the central station or another ship destroy your hull. A respawn gives two seconds of protection.
+
+**Worlds** opens timed flights on [Meridian](https://apogee-sim.vercel.app/?world=metro), [Caldera](https://apogee-sim.vercel.app/?world=dust) and [Pelagos](https://apogee-sim.vercel.app/?world=tide). Each streams scenery as you move. Reach 14 gates, land automatically and take off again to explore. Missing a gate or crashing costs three seconds. Guided flights are unranked. Ranked times come from clients with a server elapsed-time check. Leaderboards are meant for friendly competition. Other pilots on a course appear as coarse position markers and ghost ships. For ship collisions and PvP, enter an arena.
+
+| Input | Arena and Worlds |
+| --- | --- |
+| WASD, arrows, drag or virtual stick | Turn or pitch |
+| Space or primary mouse button | Fire in a battle |
+| Shift, wheel, + or − | Boost or adjust throttle |
+| C, drag, L | Toggle cockpit, look around, recenter |
+| R, B | Expand the radar or see scores |
+| Esc, M | Flight menu or travel |
+| G, X, K in Worlds | Guided flight, free flight, flyby camera |
+| H | Hide or restore instruments. Double-tap also restores them |
+
+## Launch and exploration
+
+Choose **Launch** to pick Falcon 9, SLS Block 1 or Soyuz-2.1a and a launch site. Follow the ascent, fly in orbit and select **Approach ISS → Engage jump**. Align with the cyan ring or switch on **Autopilot**. Choose **Enter ISS** after docking. You can float through the modules, take shortcuts to a hatch and look down at Earth through Cupola.
 
 Open **Navigation** for Mars, the other planets, the Moon, a Starlink train and the red Roadster. Connect to the fictional Sentinel satellite to unlock pulse effects and a drone encounter at Helix Citadel.
 
@@ -12,7 +33,7 @@ Open **Navigation** for Mars, the other planets, the Moon, a Starlink train and 
 
 Every UTC day has a seeded course. Gates give 100 points and drones give 150. A successful dodge earns 25. An unbroken chain adds up to 100 per event. Extraction adds three points for every remaining shield unit. Your best score stays on this browser. Challenge links contain the day and the score to beat. These are informal challenges, with no verified ranking.
 
-## Controls
+## Launch and exploration controls
 
 | Input | Action |
 | --- | --- |
@@ -39,7 +60,7 @@ The two production origins use one Neon Postgres backend. Shared planet definiti
 
 Select **Deep Space → Engage jump** to skip the countdown. Open **Radar** in free flight to change between Dragon, Orion and Soyuz MS. Select a contact and choose **Rendezvous** to plot a route to that sector or **Approach** to fly in formation. A second pilot can accept a **Challenge** within 30 seconds. Only paired pilots play in a duel. Tap the rival or aim at center with WASD and press Space. Five hits take down a shield. Duels last up to two minutes. The server validates hits, limits movement and fire rate, and awards 5 XP per hit plus 50 XP for depleting the opponent’s shields. Each 100 XP advances a level. The client polls the match about every 360 ms plus network delays. This is a casual game with approximate position interpolation. Local bot fights and Helix Run are separate from duel XP.
 
-A random browser ID determines world ownership. The database retains its SHA-256 digest, the last flight time, destination, ship, coarse coordinates, XP and challenge state. Other pilots can see a short callsign derived from the digest, the sector, selected ship, relative position and XP. Active pilots expire after 30 seconds without a flight update. Total played counts browser profiles that launched, including test flights. Clearing storage or using another device creates another pilot and loses edit access to existing shared worlds.
+Guest play uses a random browser ID. A registered pilot uses a callsign, a salted scrypt passphrase hash and a 30-day session. Callsigns and race results may be visible to others. Sessions and guest IDs are stored in the browser. The server stores hashed session tokens. Registering transfers guest progress and published worlds to the new account. The database retains its SHA-256 digest, the last flight time, destination, ship, coarse coordinates, XP and challenge state. Other pilots can see a short callsign derived from the digest, the sector, selected ship, relative position and XP. Active pilots expire after 30 seconds without a flight update. Total played counts browser profiles that launched, including test flights. Clearing browser storage loses a guest’s edit access. Registered pilots can sign back in.
 
 ## Development
 
@@ -53,14 +74,21 @@ npm start
 
 Open http://127.0.0.1:8412/ for local play. This preview keeps network features off. Run `npx playwright install webkit` and install Google Chrome before `npm test`. Browser tests run on the local site and do not write to the live database.
 
+* `src/bridge.js` manages the hangar, login, room selection and travel. `src/pilot.js`, `src/instruments.js`, `src/canopy.js` and `src/stellar.js` handle controls, cameras and rendering.
+* `src/battle.js` predicts the local ship. The server simulates 25 ms steps in `lib/matchPhysics.js` and exchanges snapshots over HTTP, normally about five requests per second per active pilot. It uses a row lock per room. Network delay affects precision. This is a small-room deployment. Load-test and budget for database writes and function calls before a large event.
+* `src/course.js` loads individual worlds on demand. A surface module exports `buildSurface(scene, seed)` returning `points`, `height(x,z)`, `collide(position,radius)`, `update(position,seconds)`, optional `ceiling` and `dispose()`. Use Y up and start at (0,24,0) facing negative Z. Add a loader and menu entry, then allow the new course ID on the server and in SQL if you want shared scores.
 * `src/main.js` contains the flight states, destinations, editor and input handling.
 * `src/world.js` renders the sky, planets, terrain, transition between stages and orbital scenes.
 * `src/run.js` and `src/shipyard.js` implement the daily challenge, courier and convoy. `src/horizon.js` draws a curved Earth using georeferenced textures. `src/radar.js` and `lib/arena.js` handle radar and server-side duel rules.
 * `src/models.js` and `src/interiors.js` build the spacecraft and traversable modules.
 * `src/network.js` handles presence and synchronization. `api/sync.js` is the Vercel endpoint. Keep database credentials on the server.
 * `docs/` contains the deployable static build. Rebuild and commit it after changing the JavaScript. GitHub Pages serves the main branch from this directory.
-* `db/001.sql` initializes the schema once on an empty installation. Apply db/002.sql next for duel support. Give the runtime role schema usage, select/insert/update on pilots and select/insert/update/delete on worlds. Set DATABASE_URL as a sensitive production variable on Vercel. Forks must configure their own allowed origin and API address.
+* `db/001.sql` initializes the schema once on an empty installation. Apply 002 through 005 in order. Give the runtime role schema usage, select/insert/update on pilots, accounts and race_scores, and select/insert/update/delete on worlds, sessions, login_limits and matches. Set DATABASE_URL as a sensitive production variable on Vercel. Forks must configure their own allowed origin and API address.
 
-The preflight artwork is static. Launch, orbital objects, cabins and station movement use live 3D geometry. The simulation compresses distance, time and orbital dynamics. Ground views are representative and station interiors cover a reconstructed route through five modules. The launcher and cockpit models are artistic approximations. The program is intended for play.
+Run `node --test tests/match.mjs` for physics and match logic. Its integration test requires a disposable local PostgreSQL database called apogee_match_test and the APOGEE_TEST_DATABASE environment variable. Use the migrations above first.
+
+The hangar, flight models, launch pad, orbital objects, cabins, surfaces and station movement use live 3D geometry. The simulation compresses distance, time and orbital dynamics. Ground views are representative and station interiors cover a reconstructed route through five modules. The launcher and cockpit models are artistic approximations. The program is intended for play.
+
+Music by Scott Buckley. [Starfire](https://www.scottbuckley.com.au/library/starfire/) is licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The game uses a transcoded version and seeks to different cues. Include this credit when posting videos with music.
 
 See [asset credits](docs/credits.txt) and [launch illustration prompts](ART.md).

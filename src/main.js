@@ -1,5 +1,8 @@
+import { createBridge } from "./bridge.js";
+import { createRenderer } from "./world.js";
+let bridge, renderer;
 import { sortie, daily, pulse, move, drawRun } from "./run.js";
-import { sound } from "./audio.js";
+import { sound, cue } from "./audio.js";
 import { createRadar } from "./radar.js";
 import {
   createElement,
@@ -275,6 +278,10 @@ function resolution() {
 function fit() {
   const q = renderScale(prefs.quality);
   if ($("quality")) $("quality").querySelector("b").textContent = resolution();
+  if (renderer) {
+    renderer.setPixelRatio(q);
+    renderer.setSize(innerWidth, innerHeight, false);
+  }
   sim?.resize(q);
   const d = Math.min(devicePixelRatio, 1.5);
   fx.width = innerWidth * d;
@@ -286,7 +293,7 @@ fit();
 function ensure() {
   if (!sim)
     try {
-      sim = engine($("flight"));
+      sim = engine($("flight"), renderer);
       fit();
     } catch (e) {
       console.error(e);
@@ -318,7 +325,7 @@ function volume() {
           : phase === "station"
             ? 0.04
             : 0.012,
-    prefs.music && phase !== "pad",
+    prefs.music,
   );
   $("audio").innerHTML = ic(prefs.on ? "Volume2" : "VolumeX");
   $("audio").title = (prefs.on ? "Mute" : "Enable sound") + " (V)";
@@ -332,7 +339,7 @@ document.addEventListener(
   { once: true },
 );
 document.addEventListener("click", (e) => {
-  if (e.target.closest("button") && prefs.on) beep(680, 0.067, 0.041, 900);
+  if (e.target.closest("button") && prefs.on) beep(384, 0.047, 0.024, 184);
 });
 $("audio").onclick = () => {
   prefs.on = !prefs.on;
@@ -366,7 +373,7 @@ function setCam(active) {
   $("outside").setAttribute("aria-pressed", !cam);
   $("inside").setAttribute("aria-pressed", cam);
   $("sky").style.opacity = !cam && ["pad", "count"].includes(phase) ? "1" : "0";
-  if (phase === "pad" && !cam) sim?.clear();
+  if (phase === "pad" && !cam && !bridge?.mode()) sim?.clear();
   if (active && phase === "pad")
     toast("Drag to look around · Double-tap to recenter");
   volume();
@@ -407,6 +414,7 @@ function phaseTo(v) {
   )
     queueMicrotask(() => sync());
   document.body.dataset.phase = v;
+  if (v !== "space") s.collision = false;
   $("preflight").hidden = v !== "pad";
   $("hud").hidden = ["pad", "count"].includes(v);
   $("count").hidden = v !== "count";
@@ -495,6 +503,7 @@ function home() {
   shots = [];
   weapon = false;
   sim?.clear();
+  bridge?.lobby();
   ctx.clearRect(0, 0, innerWidth, innerHeight);
 }
 function flash(color) {
@@ -505,9 +514,11 @@ function flash(color) {
   );
 }
 function start(dest = "earth") {
+  if (bridge?.mode()) bridge.legacy();
   if (phase !== "pad" || !ensure()) return;
   init();
   sim.loadISS();
+  if (dest === "earth") cue("launch");
   nextTarget = dest;
   elapsed = 0;
   stage = -1;
@@ -612,8 +623,18 @@ function orbit(id, reset = true) {
       id === "earth" ? "Approach ISS" : "Return to Earth",
       travel(dest),
       "Orbit",
-      weapon ? "Fire pulse" : "Navigation",
-      weapon ? () => fire(innerWidth / 2, innerHeight * 0.63) : showMap,
+      id === "mars"
+        ? "Caldera landing"
+        : id === "earth"
+          ? "Visit worlds"
+          : weapon
+            ? "Fire pulse"
+            : "Visit worlds",
+      id === "mars"
+        ? () => bridge.visit("dust")
+        : id === "earth" || !weapon
+          ? bridge.worldMenu
+          : () => fire(innerWidth / 2, innerHeight * 0.63),
     );
   } else if (id === "iss" || id === "relay") {
     const relay = id === "relay";
@@ -983,17 +1004,30 @@ function settings() {
     '<div class="row"><label for="vol">Sound level</label><input id="vol" type="range" min="0" max="1" step=".01" value="' +
       prefs.volume +
       '"></div>' +
-      '<button class="option" id="music">Ambient score <b>' +
+      '<button class="option" id="music">Orchestral score <b>' +
       (prefs.music ? "On" : "Off") +
       '</b></button><button class="option" id="quality">Graphics <b>' +
       resolution() +
       "</b></button>" +
+      '<div class="row"><label for="power">Launch thrust <b id="thrustLevel">' +
+      Math.round((prefs.power || 1) * 100) +
+      '%</b></label><input id="power" type="range" min="0.75" max="1.25" step=".05" value="' +
+      (prefs.power || 1) +
+      '"></div>' +
       (phase !== "pad"
-        ? '<button class="option" id="restart">End flight & return to launch ' +
+        ? '<button class="option" id="restart">End flight & return to arena ' +
           ic("RotateCcw") +
           "</button>"
         : "") +
       '<span class="sub">Controls</span>' +
+      row("Steer in arena / worlds", "WASD or drag") +
+      row("Fire / boost", "Space / Shift") +
+      row("Change speed", "Scroll or + / −") +
+      row("Cockpit / cinema", "C / H") +
+      row("Guided / free flight on worlds", "G / X") +
+      row("Flyby camera on worlds", "K") +
+      row("Flight menu", "Esc") +
+      '<span class="sub">Exploration</span>' +
       row("Look around / recenter", "Drag / double-tap") +
       row("Exterior zoom", "Wheel / pinch") +
       row("Launch / primary action", "Space") +
@@ -1006,7 +1040,7 @@ function settings() {
       row("Time scale / pause", "T / P") +
       row("Hide instruments", "H") +
       row("Fire after relay link", "Click / tap") +
-      '<details><summary>About & credits</summary>Apogee is an independent simulation. Vehicles, ground views, station interiors and orbits are approximations. The locations of encounters, spacecraft capabilities and elapsed time are fictionalized for play. Sentinel and Helix are fictional.<br><br>ISS exterior adapted from <a target="_blank" rel="noopener" href="https://science.nasa.gov/resource/international-space-station-3d-model/">NASA / VTAD</a>. World maps and star field from <a target="_blank" rel="noopener" href="https://www.solarsystemscope.com/textures/">Solar System Scope</a>, resized and recolored under <a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Launch art created with Imagegen. Terrain from USGS, NASA GIBS and Copernicus. Contains modified Copernicus Sentinel data (2025). <a target="_blank" rel="noopener" href="credits.txt">Software credits</a>.</details>',
+      '<details><summary>About & credits</summary>Apogee is an independent simulation. Vehicles, ground views, station interiors and orbits are approximations. The locations of encounters, spacecraft capabilities and elapsed time are fictionalized for play. Sentinel and Helix are fictional.<br><br>Music <a href="https://www.scottbuckley.com.au/library/starfire/" target="_blank" rel="noopener">Starfire by Scott Buckley</a> · www.scottbuckley.com.au · CC BY 4.0, transcoded. Reflections from Poly Haven, Hangar Interior (CC0).<br><br>ISS exterior adapted from <a target="_blank" rel="noopener" href="https://science.nasa.gov/resource/international-space-station-3d-model/">NASA / VTAD</a>. World maps and star field from <a target="_blank" rel="noopener" href="https://www.solarsystemscope.com/textures/">Solar System Scope</a>, resized and recolored under <a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Launch art created with Imagegen. Terrain from USGS, NASA GIBS and Copernicus. Contains modified Copernicus Sentinel data (2025). <a target="_blank" rel="noopener" href="credits.txt">Software credits</a>.</details>',
   );
   $("music").onclick = () => {
     prefs.music = !prefs.music;
@@ -1027,6 +1061,12 @@ function settings() {
     fit();
   };
   if ($("restart")) $("restart").onclick = home;
+  if ($("power"))
+    $("power").oninput = (e) => {
+      prefs.power = Number(e.target.value);
+      save("prefs", prefs);
+      updateText("thrustLevel", Math.round(prefs.power * 100) + "%");
+    };
 }
 $("options").onclick = settings;
 const esc = (str) =>
@@ -1083,7 +1123,9 @@ function showMap(selected) {
       : "Drag to look around.");
   modal(
     "Navigation",
-    '<div class="bridge"><section id="course"></section><div class="catalog"><span class="sub">Destinations</span><div class="destinations">' +
+    '<div class="bridge"><section id="course"></section><div class="catalog"><button class="option" id="toWorlds">Worlds & arena ' +
+      ic("Globe") +
+      '</button><span class="sub">Destinations</span><div class="destinations">' +
       points
         .map(([id, n, d, icon]) =>
           item(id, n, d, '<span class="badge">' + ic(icon) + "</span>"),
@@ -1188,6 +1230,7 @@ function showMap(selected) {
     if (el) plot(el.dataset.to);
   };
   plot(route);
+  $("toWorlds").onclick = () => bridge.worldMenu();
   if ($("hangar")) $("hangar").onclick = home;
   $("create").onclick = () => studio();
   $("import").onclick = () => $("file").click();
@@ -1272,7 +1315,7 @@ let preview;
 function endStudio() {
   preview = null;
   document.body.classList.remove("editing");
-  if (phase === "pad" && !cam) sim?.clear();
+  if (phase === "pad" && !cam && !bridge?.mode()) sim?.clear();
 }
 function studio(index = -1) {
   if (!ensure()) return;
@@ -1481,11 +1524,13 @@ function keyAction(code) {
 }
 window.onkeydown = (e) => {
   if (dialog.open) {
-    if (e.code === "KeyM" && mode === "menu") close();
+    if (e.code === "KeyM" && mode === "menu" && e.target.tagName !== "INPUT")
+      close();
     return;
   }
   if (e.metaKey || e.ctrlKey || e.altKey || e.key === "Tab") return;
-  if (e.code === "Space" || e.code.startsWith("Arrow")) e.preventDefault();
+  if (e.code === "Escape" || e.code === "Space" || e.code.startsWith("Arrow"))
+    e.preventDefault();
   if (!e.repeat) {
     init();
     keys[e.code] = 1;
@@ -1742,16 +1787,16 @@ function simulate(dt) {
             {
               iss: 90,
               deep: 40,
-              roadster: 3.4,
-              starlink: 4.7,
-              relay: 12,
-              citadel: 22,
+              roadster: 120,
+              starlink: 120,
+              relay: 120,
+              citadel: 120,
             }[s.target] || 6
           ),
           13,
         );
       }
-      if (phase === "space" && s.target === "iss" && s.collision) {
+      if (phase === "space" && s.collision) {
         const speed = s.velocity.length() / 0.255;
         s.collision = false;
         if (speed > 0.42) {
@@ -1759,11 +1804,11 @@ function simulate(dt) {
           phaseTo("crash");
           scaleTime(1);
           s.impact = speed.toFixed(1);
-          ui("Hull breach", "Collision", "Capsule destroyed", "Impact", "Hull");
+          ui("Hull breach", "Collision", "Vehicle destroyed", "Impact", "Hull");
           controls(
             "",
             "Retry approach",
-            () => orbit("iss"),
+            () => orbit(s.target),
             "RotateCcw",
             "Navigation",
             showMap,
@@ -1849,7 +1894,48 @@ function simulate(dt) {
           f = Math.min(innerWidth / innerHeight, 1.4);
         e.x = Math.sin(a) * f * (4 + (i % 3)) * 0.95 - s.bank * 1.62;
         e.y = Math.cos(a) * (3 + (i % 2)) - s.nose * 2;
+        const attack = (t + i * 3.1) % 24.8;
         e.z = -12 + Math.sin(t * 0.8 + i) * 3.2;
+        if (e.active && attack > 22) {
+          const f = clamp((attack - 22) / 2.8);
+          e.x = mix(
+            e.x,
+            -1.19 / Math.max(1, (0.95 * innerHeight) / innerWidth) -
+              s.bank * 2.7,
+            f,
+          );
+          e.y = mix(e.y, -1.16 - s.nose * 3.9, f);
+          e.z = mix(e.z, 1.3, f);
+          if (
+            Math.hypot(
+              e.x +
+                1.22 / Math.max(1, (0.95 * innerHeight) / innerWidth) -
+                s.bank * 0.36,
+              e.y + 1.16 - s.nose * 0.57,
+              e.z + 0.32 + s.nose * 0.46,
+            ) < 1.32
+          ) {
+            e.active = false;
+            health = 0;
+            s.impact = "34";
+            shock = 0.74;
+            phaseTo("crash");
+            scaleTime(1);
+            if (cam) setCam(false);
+            ui("Helix Citadel", "Collision", "Drone impact", "Impact", "Hull");
+            controls(
+              "",
+              "Retry intercept",
+              battle,
+              "RotateCcw",
+              "Navigation",
+              showMap,
+            );
+            flash("#ff843b");
+            sound("hurt");
+            return;
+          }
+        }
       }
       lock += dt;
       if (lock > 2.9) {
@@ -1999,16 +2085,39 @@ function frame(now) {
   requestAnimationFrame(frame);
   const dt = clamp((now - previous) / 1000, 0, 0.088);
   previous = now;
-  if (document.hidden || !sim) return;
+  if (document.hidden) return;
+  if (bridge?.mode() && !preview) {
+    bridge.frame(dt);
+    return;
+  }
+  if (!sim) return;
   if (preview) {
     preview.lon += dt * 0.14;
     sim.frame(preview);
     return;
   }
   if (paused || dialog.open) return;
-  if (phase === "pad" && !cam) return;
-  simulate(dt * rate);
-  Object.assign(s, { id: rocket, base, cam, name: rockets[rocket][7] });
+  if (phase === "pad")
+    Object.assign(s, {
+      id: rocket,
+      base,
+      lon: (sites[base][3] * PI) / 180,
+      lat: (sites[base][4] * PI) / 180,
+      world: null,
+      body: "earth_daymap",
+      target: "earth",
+      lift: 0,
+      nose: 0,
+      bank: 0,
+    });
+  simulate(dt * rate * (phase === "ascent" ? prefs.power || 1 : 1));
+  Object.assign(s, {
+    gear: bridge?.gear(),
+    id: rocket,
+    base,
+    cam,
+    name: rockets[rocket][7],
+  });
   if (phase === "warp" && s.t > s.travelTime * 0.5) {
     const target = nextTarget === "interior" ? "iss" : nextTarget;
     const world = customById(target);
@@ -2033,7 +2142,7 @@ function frame(now) {
       dy: 0,
       offset: new V(),
     });
-  } else if (phase !== "count" || cam) sim.frame(s);
+  } else sim.frame(s);
   effects(dt);
 }
 requestAnimationFrame(frame);
@@ -2208,6 +2317,8 @@ function pump() {
 setInterval(pump, 360);
 const sync = network(
   () => {
+    if (bridge?.mode() === "battle") return { arena: true };
+    if (bridge?.mode() === "surface") return bridge.presence();
     if (phase === "pad") return null;
     const v =
       phase === "space" && (s.world || planets.some((p) => p[0] === s.target))
@@ -2225,6 +2336,8 @@ const sync = network(
     };
   },
   (data, target, writing) => {
+    if (bridge?.mode() === "surface" && target === bridge.presence()?.target)
+      bridge.receive(data);
     if (data.tick) {
       if (!data.arena && phase === "duel") {
         orbit(s.target);
@@ -2306,6 +2419,7 @@ function brief() {
 }
 $("run").onclick = brief;
 function startRun() {
+  if (bridge?.mode()) bridge.legacy();
   close();
   if (!ensure()) return;
   init();
@@ -2419,6 +2533,35 @@ function debrief(ending) {
     orbit("deep");
   };
   if (won) sound("ring");
+}
+try {
+  renderer = createRenderer($("flight"));
+  fit();
+  bridge = createBridge({
+    renderer,
+    modal,
+    close,
+    toast,
+    prefs,
+    save,
+    read: safeRead,
+    settings,
+    map: showMap,
+    brief,
+    legacyHome: home,
+    refresh: volume,
+    go: jump,
+    signal: sync,
+    ensure,
+  });
+  $("toDeck").onclick = home;
+  $("toDeck").onkeydown = (e) => {
+    if (e.key === "Enter") home();
+  };
+} catch (error) {
+  console.error(error);
+  document.body.classList.remove("deck");
+  toast("Enable WebGL 2 for 3D flight");
 }
 if (params.get("run") === "helix") brief();
 const join = new URLSearchParams(location.search).get("join");

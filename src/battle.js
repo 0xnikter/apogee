@@ -1,0 +1,188 @@
+import { direction, predict } from "../lib/matchPhysics.js";
+import { credentials, apiURL } from "./network.js";
+const zero = { yaw: 0, pitch: 0, throttle: 0.48, boost: false, fire: false };
+const wrap = (r) => Math.atan2(Math.sin(r), Math.cos(r));
+export function battle({ first, practice, score, fail, post }, onEvent) {
+  let snapshot = first,
+    control = zero,
+    stopped = false,
+    pulse = false,
+    timer,
+    received = performance.now(),
+    latency = 0,
+    request = 0,
+    correction,
+    botTime = first.clock,
+    online = true,
+    loss = 0;
+  const findSelf = () => snapshot.players.find((p) => p.id === snapshot.self);
+  let yaw = 0,
+    pitch = 0,
+    span = 0,
+    boost = false;
+  let local = { ...findSelf() },
+    previousId = first.events.at(-1)?.id || 0;
+  function accept(packet) {
+    if (stopped) return;
+    const now = performance.now(),
+      delay = practice ? 0 : now - request;
+    latency = delay;
+    if (packet.round !== snapshot.round) previousId = 0;
+    snapshot = packet;
+    received = now;
+    score(snapshot.xp);
+    const p = findSelf();
+    if (!p) {
+      fail("Rejoin the room");
+      return;
+    }
+    for (const event of snapshot.events) {
+      if (event.id <= previousId) continue;
+      previousId = event.id;
+      if (snapshot.clock - event.t < 980) onEvent(event, snapshot);
+    }
+    if (practice || p.respawn || local.respawn || snapshot.restart) {
+      local = { ...p };
+      correction = null;
+    } else {
+      // Match the server time before computing drift. Apply corrections over
+      // several frames so input always feels local, even on a long route.
+      const dest = predict({ ...p }, control, Math.min(0.22, delay * 0.0005));
+      const dx = dest.x - local.x,
+        dy = dest.y - local.y,
+        dz = dest.z - local.z;
+      if (
+        Math.hypot(dx, dy, dz) > 28 ||
+        Math.abs(wrap(dest.yaw - local.yaw)) > 1.3
+      ) {
+        local = dest;
+        correction = null;
+      } else {
+        correction = {
+          x: dx,
+          y: dy,
+          z: dz,
+          yaw: wrap(dest.yaw - local.yaw),
+          pitch: dest.pitch - local.pitch,
+        };
+        local = {
+          ...dest,
+          x: local.x,
+          y: local.y,
+          z: local.z,
+          yaw: local.yaw,
+          pitch: local.pitch,
+        };
+      }
+    }
+  }
+  async function tick() {
+    if (stopped || practice) return;
+    if (document.hidden) {
+      timer = setTimeout(tick, 600);
+      return;
+    }
+    request = performance.now();
+    const sent = {
+      ...control,
+      yaw: span ? yaw / span : control.yaw,
+      pitch: span ? pitch / span : control.pitch,
+      boost: boost || control.boost,
+      fire: control.fire || pulse,
+    };
+    pulse = boost = false;
+    span = yaw = pitch = 0;
+    try {
+      const packet = await post(
+        "match",
+        { op: "tick", room: first.room, control: sent },
+        3600,
+      );
+      if (stopped) return;
+      online = true;
+      loss = 0;
+      accept(packet);
+    } catch (e) {
+      if (stopped) return;
+      online = false;
+      if ([401, 403, 404, 409].includes(e.status) || ++loss >= 5) {
+        fail(e.status ? e.message : "Connection lost. Join again.");
+        return;
+      }
+    }
+    if (!stopped)
+      timer = setTimeout(
+        tick,
+        Math.max(20, (online ? 190 : 650) - (performance.now() - request)),
+      );
+  }
+  if (!practice) timer = setTimeout(tick, 75);
+  function step(input, dt) {
+    control = input;
+    if (!practice) {
+      yaw += input.yaw * dt;
+      pitch += input.pitch * dt;
+      span += dt;
+      boost ||= input.boost;
+    }
+    if (practice) {
+      botTime += dt * 1000;
+      accept(
+        practice({ ...input, fire: input.fire || pulse }, Math.floor(botTime)),
+      );
+      pulse = false;
+    } else if (!snapshot.restart) {
+      predict(local, input, dt);
+      if (correction) {
+        const a = 1 - Math.exp(-dt * 11);
+        for (const k in correction) {
+          local[k] += correction[k] * a;
+          correction[k] *= 1 - a;
+        }
+      }
+    }
+    const lead = practice
+      ? 0
+      : Math.min(0.36, (performance.now() - received + latency * 0.44) / 1000);
+    const players = snapshot.players.map((p) => {
+      if (p.id === local.id) return local;
+      if (!lead || p.respawn || snapshot.restart) return p;
+      const d = direction(p);
+      return {
+        ...p,
+        x: p.x + d.x * p.speed * lead,
+        y: p.y + d.y * p.speed * lead,
+        z: p.z + d.z * p.speed * lead,
+      };
+    });
+    return {
+      p: local,
+      players,
+      snap: snapshot,
+      online,
+      latency,
+      now: snapshot.clock + lead * 1000,
+    };
+  }
+  function leave() {
+    if (!stopped && !practice) {
+      const body = { op: "leave", room: first.room };
+      if (
+        !navigator.sendBeacon?.(
+          apiURL("match"),
+          JSON.stringify({ ...credentials(), ...body }),
+        )
+      )
+        post("match", body).catch(() => {});
+    }
+    stopped = true;
+    clearTimeout(timer);
+  }
+  return {
+    step,
+    leave,
+    tap() {
+      pulse = true;
+    },
+  };
+}

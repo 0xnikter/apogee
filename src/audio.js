@@ -1,7 +1,21 @@
+let score;
+export function cue(kind) {
+  if (!score) return;
+  const at = { metro: 86, dust: 176, tide: 21, arena: 229, launch: 68 }[kind];
+  if (at == null) return;
+  try {
+    score.currentTime = at;
+  } catch {}
+  play();
+}
+function play() {
+  if (score?.paused) score.play().catch(() => {});
+}
 let context, master, rumble, filter, music;
 export function init() {
   if (context) {
     if (context.state === "suspended") context.resume();
+    play();
     return;
   }
   try {
@@ -24,22 +38,12 @@ export function init() {
     source.connect(filter).connect(rumble).connect(master);
     source.start();
     music = context.createGain();
-    music.gain.value = 0.03;
+    music.gain.value = 0;
     music.connect(master);
-    [55, 82.408, 110.2, 165, 220, 329.7, 440.2].forEach((f, i) => {
-      const osc = context.createOscillator(),
-        mod = context.createOscillator(),
-        amp = context.createGain(),
-        v = context.createGain();
-      osc.frequency.value = f;
-      mod.frequency.value = 0.045 + 0.006 * i;
-      v.gain.value = 0.45;
-      amp.gain.value = 0.52;
-      mod.connect(v).connect(amp.gain);
-      osc.connect(amp).connect(music);
-      osc.start();
-      mod.start();
-    });
+    score = new Audio("assets/Starfire.mp3");
+    score.loop = true;
+    context.createMediaElementSource(score).connect(music);
+    play();
   } catch {}
 }
 export function audio(on, vol, intensity, ambient) {
@@ -47,7 +51,7 @@ export function audio(on, vol, intensity, ambient) {
   const now = context.currentTime;
   master.gain.setTargetAtTime(on ? vol : 0, now, 0.08);
   rumble.gain.setTargetAtTime(intensity, now, 0.14);
-  music.gain.setTargetAtTime(ambient ? 0.053 : 0, now, 0.6);
+  music.gain.setTargetAtTime(ambient ? 0.83 : 0, now, 0.6);
   filter.frequency.setTargetAtTime(90 + intensity * 370, now, 0.23);
 }
 export function beep(f = 550, d = 0.12, level = 0.14, end = f) {

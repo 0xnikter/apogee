@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "scripts": {
     "test": "playwright test",
-    "build": "esbuild src/main.js --bundle --target=es2020 --minify --outfile=docs/app.js",
+    "build": "esbuild app=src/main.js --bundle --format=esm --splitting --chunk-names=chunks/[name]-[hash] --target=es2020 --minify --outdir=docs",
     "start": "python3 -m http.server 8412 --bind 127.0.0.1 --directory docs"
   },
   "description": "Apogee · A 3D spaceflight simulator",
