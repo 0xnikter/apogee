@@ -81,6 +81,119 @@ void AApogeePilot::Review(float Dt){
     }
     // One uninterrupted flight with normal thrust, clearance and contact
     // handling. Capture only in a local development run at 30 fixed fps.
+    // Reproducible, controller-driven camera passes for a development build.
+    static const bool FleetPass=FParse::Param(FCommandLine::Get(),TEXT("FleetPass"));
+    if(FleetPass&&GetNetMode()==NM_Standalone&&Seat>=0){
+        auto* Stage=GetWorld()->GetAuthGameMode<AApogeeMode>();
+        if(!Stage||FScreenshotRequest::IsScreenshotRequested())return;
+        constexpr int Lead=60,Roll=96;
+        const int Clip=ReviewStep/(Lead+Roll), F=ReviewStep%(Lead+Roll)-Lead;
+        if(Clip>=5){FPlatformMisc::RequestExit(false);return;}
+        constexpr int Hulls[]={3,4,5,6,3};
+        auto& Ship=Stage->Sim.ships[Seat];
+        if(F==-Lead){
+            Menu(0);bClean=true;bCockpit=false;Selection=Hulls[Clip];
+            Stage->Enter(Clip==3?apo::City:apo::Orbit,false);
+            Ship.model=Selection;
+            LookYaw=LookPitch=0;bSnap=true;
+            if(Clip==0)Ship.p={380,0,85};
+            if(Clip==1)Ship.p={125,-580,105};
+            if(Clip==2)Ship.p={-325,150,55};
+            if(Clip==4)Ship.p={2270,-747,155};
+        }
+        const float T=FMath::Clamp(F/float(Roll),0.f,1.f);
+        const float Sweep=FMath::SmoothStep(0.f,1.f,T);
+        apo::Input Key={0,0,0,F>=-17?.91f:0.f};
+        if(Clip==0){
+            LookYaw=-18+19*Sweep;LookPitch=6.9f+1.5f*Sweep;
+            Key.turn=(T<.41f&&T>.12f)?.19f:T>.5f?-.16f:0.f;
+        }else if(Clip==1){
+            LookYaw=109-94*Sweep;LookPitch=-24+16*Sweep;
+            Key.turn=T>.55f?.28f:-.038f;
+        }else if(Clip==2){
+            LookYaw=-152+68*Sweep;LookPitch=-14+8*Sweep;
+            Key.turn=T>.45f?-.31f:.096f;
+        }else if(Clip==3){
+            LookYaw=-27+36*Sweep;LookPitch=-8+9*Sweep;
+            Key.gas=F>=-10?.455f:0.f;
+        }else{
+            LookYaw=21+17*Sweep;LookPitch=4.f+T*4.f;
+            Key.lift=T>.6f?.16f:0.f;
+            if(F>14)Key.bits=apo::Boost;
+        }
+        Stage->Sim.keys[Seat]=Key;
+        if(F>=0){
+            if(F%30==0)UE_LOG(LogTemp,Display,TEXT("FLEET PASS %d frame %d speed %.2f hp %.2f"),Clip,F,Ship.v.len(),Ship.hp);
+            const FString Dir=FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()/TEXT("FleetPass"));
+            if(!F)IFileManager::Get().MakeDirectory(*Dir,true);
+            FScreenshotRequest::RequestScreenshot(Dir/FString::Printf(TEXT("V%04d.png"),Clip*Roll+F),false,false,false);
+        }
+        ++ReviewStep;
+        return;
+    }
+    static const bool FleetReview=FParse::Param(FCommandLine::Get(),TEXT("FleetReview"));
+    if(FleetReview&&GetNetMode()==NM_Standalone&&Seat>=0){
+        auto* Stage=GetWorld()->GetAuthGameMode<AApogeeMode>();
+        if(!Stage||FScreenshotRequest::IsScreenshotRequested())return;
+        const int F=ReviewStep++;
+        auto Grab=[&](FString Name){
+            const FString Dir=FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()/TEXT("Review"));
+            IFileManager::Get().MakeDirectory(*Dir,true);
+            FScreenshotRequest::RequestScreenshot(Dir/Name,false,false,false);
+            UE_LOG(LogTemp,Display,TEXT("APOGEE FLEET %s frame %d"),*Name,F);
+        };
+        if(F==0){Selection=3;Menu(3);Stage->Enter(apo::Orbit,false);}
+        if(F==65)Grab(TEXT("FleetHangar.png"));
+        if(F>=70&&F<430){
+            int Clip=(F-70)/90,Phase=(F-70)%90;
+            if(Phase==0){
+                Menu(0);bClean=true;Selection=3+Clip;
+                Stage->Sim.ships[Seat].model=Selection;
+                LookYaw=-4;LookPitch=9;bSnap=true;
+            }
+            if(Phase==39)Grab(FString::Printf(TEXT("Fleet%d.png"),Clip+40));
+            if(Phase==41){LookYaw=139;LookPitch=-17;bSnap=true;}
+            if(Phase==86)Grab(FString::Printf(TEXT("Bow%d.png"),Clip+40));
+        }
+        if(F==430){
+            Selection=3;Stage->Enter(apo::Orbit,false);
+            Stage->Sim.ships[Seat].model=3;
+            Stage->Sim.ships[Seat].p={1540,-55,134};
+            LookYaw=-4;LookPitch=9;bSnap=true;
+        }
+        if(F==480)Grab(TEXT("HelixFlyby.png"));
+        if(F>=490)FPlatformMisc::RequestExit(false);
+        return;
+    }
+    static const bool Dailies=FParse::Param(FCommandLine::Get(),TEXT("Dailies"));
+    if(Dailies&&GetNetMode()==NM_Standalone&&Seat>=0){
+        auto* Stage=GetWorld()->GetAuthGameMode<AApogeeMode>();
+        if(!Stage||FScreenshotRequest::IsScreenshotRequested())return;
+        const int F=ReviewStep++;
+        auto Capture=[&](const TCHAR* Name){
+            const FString Dir=FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()/TEXT("Review"));
+            IFileManager::Get().MakeDirectory(*Dir,true);
+            FScreenshotRequest::RequestScreenshot(Dir/Name,false,false,false);
+            UE_LOG(LogTemp,Display,TEXT("APOGEE DAILIES frame=%d %s"),F,Name);
+        };
+        if(F==0){Menu(0);bClean=true;Selection=0;Stage->Enter(apo::Dust,false);}
+        if(F==101)Capture(TEXT("Sunmill.png"));
+        if(F==105)bCockpit=true;
+        if(F==133)Capture(TEXT("SunmillCockpit.png"));
+        if(F==135)bCockpit=false;
+        if(F>=138&&F<248)Stage->Sim.keys[Seat]={0,0,0,1};
+        if(F==218)Capture(TEXT("SunmillRace.png"));
+        if(F==243)Capture(TEXT("SunmillFlyby.png"));
+        if(F==250){Selection=1;Stage->Enter(apo::City,false);}
+        if(F==333)Capture(TEXT("Vesper.png"));
+        if(F==336){LookYaw=139;LookPitch=-16;bSnap=true;}
+        if(F==373)Capture(TEXT("VesperBow.png"));
+        if(F==376){LookYaw=0;LookPitch=0;bSnap=true;Stage->Enter(apo::Orbit,true);Stage->Sim.remain=.35f;}
+        if(F==400){bClean=false;Menu(8);}
+        if(F==425)Capture(TEXT("ShareResult.png"));
+        if(F>=437)FPlatformMisc::RequestExit(false);
+        return;
+    }
     static const bool HarborFlight=FParse::Param(FCommandLine::Get(),TEXT("HarborFlight"));
     if(HarborFlight&&GetNetMode()==NM_Standalone&&Seat>=0){
         auto* StageMode=GetWorld()->GetAuthGameMode<AApogeeMode>();

@@ -22,6 +22,7 @@ function pack(p, options) {
     landed,
     boosting: !!p.boosting,
     ship: p.ship ?? options.ship,
+    skin: options.skin,
     color: p.color || options.color,
     name: options.name,
     activeJob: p.activeJob || null,

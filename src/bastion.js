@@ -1,7 +1,7 @@
 import * as T from "three";
 import { group, TAU, bitmap } from "./models.js";
 
-// Helix is a pair of articulated polar shells around an open, luminous torus.
+// Helix holds two hemispheres together across a recessed equatorial channel.
 // Angular coordinates are measured from +Z, the orbit camera's initial view.
 function rng(seed) {
   return () => {
@@ -14,9 +14,8 @@ const carbon = 0x202738,
   armor = 0x8493a5,
   edge = 0xb3c6d7,
   bronze = 0xac6342;
-const amber = 0xff7831,
-  ember = 0xe44618,
-  ice = 0x8ddaff,
+const amber = 0xffbb75,
+  ice = 0xb3ddff,
   nacre = 0xffded0;
 let palette;
 function surface() {
@@ -69,9 +68,10 @@ function surface() {
     vertexColors: true,
     map: tex,
     bumpMap: tex,
-    bumpScale: 0.035,
-    metalness: 0.43,
-    roughness: 0.48,
+    bumpScale: 0.009,
+    emissive: 0x13181f,
+    metalness: 0.27,
+    roughness: 0.58,
     side: T.DoubleSide,
   });
   const trim = new T.MeshStandardMaterial({
@@ -226,374 +226,471 @@ function workshop(group) {
   };
   return { deck, trim, lamp, finish };
 }
-function arcPoint(r, lat, sign) {
-  return [Math.cos(lat) * r, Math.sin(lat) * r * sign];
+// Arena simulation treats the outside of Helix as a 30-unit sphere at 3.88x.
+// The simulator itself checks triangles, including the floor of the recess.
+const radius = 7.684;
+const eye = new T.Vector3(-0.41, 0.626, 0.68).normalize();
+const aperture = 2.094,
+  lip = 7.396,
+  depth = 1.01;
+const dishHeight = (r) => lip - depth + depth * (r / aperture) ** 2;
+
+// Pull the supporting shell below the reflector. There is no hidden sphere
+// across the mouth, so a close camera or ship really can enter the bowl.
+function excavate(batch) {
+  const pos = batch.p;
+  for (let i = 0; i < pos.length; i += 3) {
+    const x = pos[i],
+      y = pos[i + 1],
+      z = pos[i + 2];
+    const along = x * eye.x + y * eye.y + z * eye.z;
+    if (along < 6.95) continue;
+    const q = Math.sqrt(Math.max(0, x * x + y * y + z * z - along * along));
+    if (q > aperture + 0.162) continue;
+    const offset = dishHeight(Math.min(q, aperture)) - 0.141 - along;
+    pos[i] += eye.x * offset;
+    pos[i + 1] += eye.y * offset;
+    pos[i + 2] += eye.z * offset;
+  }
 }
-function skin(part) {
-  const { deck, trim, lamp, finish } = workshop(part);
-  const rand = rng(29075);
-  // Recesses reveal a dark truss lattice and illuminated service corridors.
-  for (const side of [-1, 1]) {
-    const core = [];
-    for (let i = 0; i <= 18; i++)
-      core.push(arcPoint(5.44, 0.084 + i * (1.482 / 18), side));
-    if (side < 0) core.reverse();
-    deck.tube(core, basalt, 80);
-    for (let row = 0; row < 8; row++) {
-      const lat = 0.149 + row * 0.16;
-      const r = 5.484 * Math.cos(lat),
-        y = side * 5.484 * Math.sin(lat);
-      trim.tube(
-        [
-          [r - 0.11, y - 0.095],
-          [r + 0.04, y - 0.082],
-          [r + 0.04, y + 0.081],
-          [r - 0.15, y + 0.096],
-        ],
-        [armor, carbon, armor],
-        64,
-      );
-      for (let j = 0; j < 96; j++) {
-        const a = (TAU * j) / 96;
-        if (rand() > 0.34)
-          lamp.stripe(
-            a,
-            a + 0.025,
-            1,
-            r + 0.051,
-            y,
-            0.038,
-            rand() > 0.83 ? amber : ice,
-          );
+
+// A patch follows meridians and has smoothly varying geodesic normals.
+// Narrower districts use the same atlas frequency as their larger neighbours.
+function patch(mesh, a, b, low, high, r, color, u = 0, v = 0) {
+  const index = mesh.p.length / 3,
+    du = (b - a) * r * Math.cos((low + high) * 0.5) * 0.49;
+  for (const lat of [low, high]) {
+    const c = Math.cos(lat),
+      s = Math.sin(lat),
+      t = v + (lat - low) * r * 0.49;
+    mesh.point(a, r * c, r * s, c, s, color, u, t);
+    mesh.point(b, r * c, r * s, c, s, color, u + du, t);
+  }
+  mesh.i.push(index, index + 1, index + 2, index + 2, index + 1, index + 3);
+}
+
+function shell(deck, trim, lamp, small) {
+  const random = rng(731301);
+  const alloys = [
+    0xb5c2ce, 0xe2e4e6, 0xc3cdd5, 0xaab5be, 0x939fae, 0xd3dadf, 0xf2f1e9,
+  ];
+  const seam = 0.0165;
+  for (const sign of [-1, 1]) {
+    // A dark continuous substructure appears in the gaps. Sharing vertices
+    // on every latitude keeps the inner hemisphere cheap even on a phone.
+    const count = small ? 96 : 144,
+      rings = small ? 19 : 28;
+    for (let i = 0; i <= rings; i++) {
+      const t = sign * (seam + ((Math.PI / 2 - seam) * i) / rings);
+      const c = Math.cos(t),
+        s = Math.sin(t),
+        r = radius - 0.038;
+      for (let j = 0; j <= count; j++) {
+        const n = trim.p.length / 3;
+        trim.point(
+          (j * TAU) / count,
+          c * r,
+          s * r,
+          c,
+          s,
+          basalt,
+          j / count,
+          i / rings,
+        );
+        if (i && j) {
+          const p = n - count - 2;
+          if (sign > 0) trim.i.push(p, p + 1, n, p, n, n - 1);
+          else trim.i.push(p, n, p + 1, p, n - 1, n);
+        }
       }
     }
-    // Helical cuts at the tile boundaries form openings down to the core.
-    const rows = [0.105, 0.247, 0.48, 0.716, 0.967, 1.145, 1.32];
-    for (let row = 0; row < rows.length - 1; row++) {
-      const count = row > 3 ? 12 : 24;
-      const delta = TAU / count;
-      for (let j = 0; j < count; j++) {
-        const rr = 5.72 + rand() * 0.089 + (row === 0 ? 0.12 : 0);
-        const hullColor =
-          j % 6 === 1 ? 0x52667f : rand() > 0.28 ? armor : 0xaeb9c4;
-        const start = rows[row] + 0.009,
-          end = rows[row + 1] - 0.005;
-        const lo = side === 1 ? start : end,
-          hi = side === 1 ? end : start;
-        const a = delta * j + (j % (count / 6) === 0 ? 0.043 : 0.004);
-        const b = delta * (j + 1) - 0.004;
-        const twist = side * 0.071;
-        const profile = [
-          arcPoint(rr - 0.22, lo, side),
-          arcPoint(rr - 0.035, lo, side),
-          arcPoint(rr, lo + 0.009 * side, side),
-          arcPoint(rr + 0.008, (lo + hi) * 0.5, side),
-          arcPoint(rr, hi - 0.009 * side, side),
-          arcPoint(rr - 0.035, hi, side),
-          arcPoint(rr - 0.21, hi, side),
-          arcPoint(rr - 0.22, lo, side),
-        ];
-        deck.line(
-          a,
-          b,
-          row > 3 ? 7 : 4,
-          profile,
-          [basalt, edge, hullColor, hullColor, edge, carbon, carbon],
-          { twist, stripe: rand() },
-        );
-        trim.ends(a, b, profile, basalt, twist);
-        if (row === 0 || row === 3 || j % 3 === 0) {
-          const lat = start + 0.03;
-          const p = arcPoint(rr + 0.021, lat, side);
-          const t = a + twist * p[1];
-          const d = (b - a) * 0.102;
-          for (let k = 0; k < 8; k++) {
-            lamp.stripe(
-              t + 0.019 + d * k,
-              t + 0.018 + d * (k + 0.75),
-              1,
-              p[0] + 0.015,
-              p[1],
-              row === 0 ? 0.037 : 0.026,
-              j % 4 ? ice : amber,
+    let start = seam;
+    for (let row = 0; start < 1.516; row++) {
+      const height = Math.min(
+        1.534 - start,
+        (small ? 1.31 : 1) *
+          (row % 9 === 2
+            ? 0.023
+            : row % 9 === 5
+              ? 0.069
+              : 0.036 + random() * 0.021),
+      );
+      const gap = Math.min(height * 0.21, row % 7 === 4 ? 0.004 : 0.00142);
+      const a = sign * (start + gap * 0.5),
+        b = sign * (start + height - gap * 0.5);
+      const lo = Math.min(a, b),
+        hi = Math.max(a, b),
+        lat = (lo + hi) * 0.5;
+      const columns = Math.max(
+        9,
+        Math.round(
+          (small ? 76 : 109) * Math.cos(lat) * (row % 6 === 1 ? 0.79 : 1),
+        ),
+      );
+      const step = TAU / columns,
+        offset = step * random();
+      for (let col = 0; col < columns; col++) {
+        const u = col * step + offset,
+          half = step * (col % 11 === 3 ? 0.466 : 0.488);
+        const r = radius + 0.012 + random() * 0.015;
+        const district = (Math.floor(col / 4) + Math.floor(row / 3) * 3) % 11;
+        const color =
+          row % 9 === 2
+            ? armor
+            : district === 3
+              ? 0xa2abb5
+              : district === 6
+                ? 0xd4d7da
+                : alloys[Math.floor(random() * alloys.length)];
+        patch(deck, u - half, u + half, lo, hi, r, color, random(), random());
+        const dot =
+          Math.cos(lat) * (eye.x * Math.sin(u) + eye.z * Math.cos(u)) +
+          eye.y * Math.sin(lat);
+        if (dot > 0.922) continue;
+        const style = Math.floor(random() * 11);
+        if (style === 1) {
+          patch(
+            trim,
+            u - half * 0.77,
+            u + half * 0.77,
+            lat - height * 0.21,
+            lat + height * 0.28,
+            r + 0.009,
+            carbon,
+          );
+          if (!small)
+            for (let j = -1; j <= 1; j++) {
+              const mid = u + half * j * 0.454;
+              patch(
+                trim,
+                mid - half * 0.128,
+                mid + half * 0.128,
+                lat - height * 0.151,
+                lat + height * 0.212,
+                r + 0.012,
+                armor,
+              );
+            }
+        } else if (style === 2) {
+          // A maintenance slot with a silver sill. Alternate the raised end
+          // so several adjacent districts never read as one repeated glyph.
+          const side = col % 2 ? 1 : -1;
+          const slot = u + half * side * 0.14;
+          patch(
+            trim,
+            slot - half * 0.55,
+            slot + half * 0.55,
+            lat - height * 0.11,
+            lat + height * 0.19,
+            r + 0.009,
+            basalt,
+          );
+          patch(
+            trim,
+            u - half * 0.77,
+            u + half * 0.77,
+            lat - height * 0.18,
+            lat - height * 0.107,
+            r + 0.012,
+            edge,
+          );
+          if ((row + col) % 3 === 1)
+            patch(
+              lamp,
+              slot - half * 0.36,
+              slot + half * 0.36,
+              lat,
+              lat + height * 0.099,
+              r + 0.014,
+              nacre,
+            );
+        } else if (style === 3 || style === 4) {
+          patch(
+            trim,
+            u - half * 0.91,
+            u + half * 0.91,
+            lat + 0.12 * height,
+            lat + 0.23 * height,
+            r + 0.01,
+            basalt,
+          );
+        }
+        if (random() < (small ? 0.23 : 0.39)) {
+          const strips = small ? 2 : 2 + Math.floor(random() * 3);
+          for (let k = 0; k < strips; k++) {
+            const j = u + ((k + 0.5) / strips - 0.5) * 1.76 * half;
+            const size = (half * (0.37 + random() * 0.39)) / strips;
+            patch(
+              lamp,
+              j - size,
+              j + size,
+              lo + 0.002,
+              lo + 0.0044 + 0.0031 * random(),
+              r + 0.014,
+              (row + col) % 8 ? ice : amber,
             );
           }
         }
-        if (j % (count / 6) === 0) {
-          trim.line(
-            a - 0.031,
-            a - 0.022,
-            1,
-            [arcPoint(5.604, lo, side), arcPoint(5.605, hi, side)],
-            bronze,
-            { twist },
-          );
-          lamp.line(
-            a - 0.015,
-            a - 0.011,
-            1,
-            [arcPoint(5.621, lo, side), arcPoint(5.621, hi, side)],
-            ice,
-            { twist },
-          );
-        }
       }
+      start += height;
     }
-    // Tapered pole bearing, circular radiators and long thin beacon spires.
-    for (let i = 0; i < 6; i++) {
-      const r = 1.61 - i * 0.208,
-        h = 5.59 + i * 0.114;
-      trim.belt(
-        0,
-        TAU,
-        44,
-        r,
-        side * h,
-        0.28,
-        0.181,
-        i % 2 ? basalt : armor,
-        0.021,
-        edge,
-      );
-      if (i % 2 !== 0) lamp.stripe(0, TAU, 44, r + 0.007, side * h, 0.026, ice);
-    }
-    trim.tube(
-      [
-        [0, side * 6.37],
-        [0.36, side * 6.35],
-        [0.59, side * 6.1],
-      ],
-      armor,
-      40,
-    );
-    for (let i = 0; i < 12; i++) {
-      const a = (i * TAU) / 12;
-      const h = 6.01 + 0.64 * (i % 3 === 0 ? 1 : rand() * 0.7);
-      trim.line(
-        a - 0.019,
-        a + 0.019,
-        2,
-        [
-          [1.11, side * 5.79],
-          [1.108, side * h],
-          [1.054, side * h],
-          [1.062, side * 5.76],
-        ],
-        alloyTint(i),
-      );
-      lamp.line(
-        a - 0.02,
-        a + 0.02,
-        2,
-        [
-          [1.11, side * (h - 0.043)],
-          [1.11, side * h],
-        ],
-        i % 2 ? ember : ice,
-      );
-    }
+    trim.belt(0, TAU, 32, 0.486, sign * 7.67, 0.411, 0.109, armor, 0.016, edge);
+    lamp.stripe(0, TAU, 32, 0.488, sign * 7.688, 0.021, nacre);
   }
-  finish();
+  excavate(deck);
+  excavate(trim);
+  excavate(lamp);
 }
-const alloyTint = (i) => (i % 2 ? edge : armor);
-function engineHub(parent, sprite) {
-  const { deck, trim, lamp, finish } = workshop(parent);
-  // A deeply recessed, white-hot equatorial plasma conduit.
-  deck.tube(
-    [
-      [4.91, -0.76],
-      [4.86, -0.42],
-      [4.84, 0.42],
-      [4.91, 0.76],
-    ],
-    carbon,
-  );
-  for (const side of [-1, 1]) {
-    deck.tube(
-      [
-        [5.8, side * 0.764],
-        [5.8, side * 0.515],
-        [5.2, side * 0.392],
-        [4.88, side * 0.384],
-        [4.88, side * 0.16],
-      ],
-      [basalt, armor, bronze, carbon],
+
+function channel(trim, lamp, small) {
+  const n = small ? 96 : 144,
+    step = TAU / n;
+  trim.stripe(0, TAU, n, 7.452, 0, 0.307, carbon);
+  for (const sign of [-1, 1]) {
+    trim.belt(
+      0,
+      TAU,
+      n,
+      7.704,
+      sign * 0.134,
+      0.291,
+      0.051,
+      basalt,
+      0.009,
+      edge,
     );
-    for (let i = 0; i < 3; i++) {
-      let r = 5.89 + 0.036 * i;
-      trim.belt(
-        0,
-        TAU,
-        96,
-        r,
-        side * (0.481 + i * 0.085),
-        0.3,
-        0.061,
-        carbon,
-        0.016,
-        armor,
-      );
-    }
-    lamp.stripe(0, TAU, 96, 5.817, side * 0.421, 0.069, ember);
-    lamp.stripe(0, TAU, 96, 5.96, side * 0.563, 0.021, ice);
-  }
-  lamp.stripe(0, TAU, 96, 4.91, 0, 0.39, amber);
-  lamp.stripe(0, TAU, 96, 4.92, 0, 0.11, nacre);
-  for (let i = 0; i < 72; i++) {
-    const a = (TAU * i) / 72;
-    const r = i % 6 === 0 ? 5.679 : 5.25;
-    trim.line(
-      a - 0.012,
-      a + 0.012,
-      2,
-      [
-        [r, -0.56],
-        [r - 0.15, -0.22],
-        [r - 0.15, 0.22],
-        [r, 0.56],
-      ],
+    trim.belt(
+      0,
+      TAU,
+      n,
+      7.514,
+      sign * 0.086,
+      0.109,
+      0.024,
+      armor,
+      0.004,
       bronze,
     );
-    lamp.stripe(a - 0.009, a + 0.009, 2, r - 0.117, 0, 0.24, ember);
+    trim.stripe(0, TAU, n, 7.713, sign * 0.168, 0.018, armor);
   }
-  finish();
-  if (sprite)
-    for (let i = 0; i < 15; i++) {
-      const a = (TAU * i) / 15;
-      sprite(
-        parent,
-        0xff560d,
-        5.74 * Math.sin(a),
+  const random = rng(4368);
+  for (let i = 0; i < n; i++) {
+    const a = step * i;
+    if (i % (n / 12) === 0) {
+      // Twelve pressurised arrival locks with nested approach lamps.
+      trim.belt(
+        a - step * 0.41,
+        a + step * 0.41,
+        2,
+        7.569,
         0,
-        5.74 * Math.cos(a),
-        3.7,
-        1.58,
-      ).material.opacity = 0.64;
+        0.149,
+        0.206,
+        basalt,
+        0.021,
+        armor,
+      );
+      trim.stripe(a - step * 0.35, a + step * 0.35, 2, 7.574, 0, 0.127, carbon);
+      for (const sign of [-1, 1])
+        lamp.stripe(
+          a - step * 0.34,
+          a + step * 0.34,
+          2,
+          7.583,
+          sign * 0.062,
+          0.022,
+          ice,
+        );
+      lamp.stripe(a - 0.005, a + 0.005, 1, 7.588, 0, 0.057, nacre);
+      for (const sign of [-1, 1])
+        lamp.stripe(
+          a - step * 0.23,
+          a + step * 0.23,
+          2,
+          7.718,
+          sign * 0.153,
+          0.029,
+          amber,
+        );
+    } else {
+      trim.stripe(
+        a - step * 0.491,
+        a - step * 0.406,
+        1,
+        7.531,
+        0,
+        0.219,
+        i % 5 ? armor : bronze,
+      );
+      for (let j = -1; j <= 1; j++)
+        if (random() > 0.23) {
+          const b = a + step * (random() * 0.47 - 0.36);
+          lamp.stripe(
+            b,
+            b + step * 0.327,
+            1,
+            7.506,
+            j * 0.047,
+            0.024,
+            i % 7 ? ice : amber,
+          );
+        }
     }
+  }
 }
-function orbitalRing(parent, side, sprite) {
-  const band = group(parent, 0, side * 0.154, 0);
-  band.userData.spin = 0.068 * side;
-  const { deck, trim, lamp, finish } = workshop(band);
-  const rand = rng(1728 + (side > 0 ? 4 : 0));
-  const r = side === 1 ? 7.34 : 6.74;
-  trim.belt(0, TAU, 128, r - 0.083, 0, 0.23, 0.09, carbon, 0.014, armor);
-  for (let j = 0; j < 3; j++) {
-    const R = r - 0.1 - 0.079 * j;
+
+function observatory(parent, small) {
+  const bowl = group(parent);
+  bowl.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), eye);
+  const { deck, trim, lamp, finish } = workshop(bowl);
+  const slices = small ? 64 : 96,
+    rows = small ? 11 : 16;
+  const random = rng(30971);
+  for (let j = 0; j < rows; j++) {
+    const outer = aperture - ((aperture - 0.214) * j) / rows;
+    const inner = aperture - ((aperture - 0.214) * (j + 1)) / rows;
+    for (let i = 0; i < slices; i++) {
+      const a = (TAU * i) / slices,
+        b = (TAU * (i + 1)) / slices;
+      const hue =
+        j === 2 || j === rows - 4
+          ? 0x596776
+          : random() > 0.5
+            ? 0x929eab
+            : 0xa5adbb;
+      deck.line(
+        a,
+        b,
+        1,
+        [
+          [outer, dishHeight(outer)],
+          [inner, dishHeight(inner)],
+        ],
+        hue,
+        { stripe: j * 0.133 },
+      );
+    }
+  }
+  // The collar extends below the cut edges of the rectangular pressure tiles.
+  trim.tube(
+    [
+      [2.829, 7.138],
+      [2.448, 7.249],
+      [2.279, 7.325],
+      [2.247, 7.409],
+      [2.202, 7.443],
+      [2.039, 7.427],
+      [2.017, 7.362],
+      [2.017, 7.275],
+    ],
+    [basalt, armor, carbon, edge, basalt, edge, carbon],
+    slices,
+  );
+  for (let i = 0; i < 36; i++) {
+    const a = (TAU * i) / 36;
+    trim.line(
+      a + 0.009,
+      a + 0.152,
+      3,
+      [
+        [2.201, 7.454],
+        [2.073, 7.448],
+      ],
+      i % 4 ? armor : bronze,
+    );
+    if (i % 3 === 0)
+      lamp.line(
+        a + 0.017,
+        a + 0.122,
+        2,
+        [
+          [2.136, 7.458],
+          [2.122, 7.456],
+        ],
+        ice,
+      );
+    const rib = [];
+    for (let j = 0; j <= 7; j++) {
+      const r = 2.047 - j * 0.256;
+      rib.push([r, dishHeight(r) + 0.016]);
+    }
+    trim.line(a, a + (i % 3 ? 0.006 : 0.014), 1, rib, i % 3 ? basalt : edge);
+  }
+  for (const r of [0.399, 0.861, 1.565, 1.867]) {
+    const y = dishHeight(r);
     trim.tube(
       [
-        [R, -0.077],
-        [R, 0.077],
-        [R - 0.033, 0.082],
-        [R - 0.033, -0.071],
+        [r + 0.036, y + 0.025],
+        [r + 0.008, y + 0.046],
+        [r - 0.012, y + 0.038],
+        [r - 0.034, y - 0.027],
       ],
-      j === 1 ? bronze : edge,
-      116,
+      [carbon, edge, basalt],
+      slices,
     );
-    if (j === 0) lamp.stripe(0, TAU, 116, R + 0.003, 0, 0.026, ice);
   }
-  for (let i = 0; i < 48; i++) {
-    const a = (TAU * (i + 0.034)) / 48,
-      b = a + 0.124,
-      h = i % 4 === 0 ? 0.33 : 0.217;
-    if (i % 8 === 0) {
-      deck.belt(
-        a - 0.013,
-        b + 0.014,
-        4,
-        r + 0.221,
-        0,
-        0.633,
-        0.43,
-        armor,
-        0.08,
-      );
-      trim.line(
-        a + 0.003,
-        b - 0.005,
-        4,
-        [
-          [r + 0.229, -0.108],
-          [r + 0.229, 0.117],
-        ],
-        carbon,
-      );
-      for (let k = 0; k < 9; k++) {
-        const theta = a + 0.013 + k * 0.011;
-        lamp.stripe(
-          theta,
-          theta + 0.006,
-          1,
-          r + 0.235,
-          0,
-          0.088,
-          k % 3 ? amber : nacre,
-        );
-      }
-      trim.belt(
-        a + 0.02,
-        b - 0.015,
-        4,
-        r + 0.296,
-        side * 0.182,
-        0.341,
-        0.09,
-        bronze,
-      );
-      const ang = a + 0.062;
-      if (sprite && side > 0)
-        sprite(
-          band,
-          0xff9543,
-          Math.sin(ang) * (r + 0.24),
-          0,
-          Math.cos(ang) * (r + 0.24),
-          1.5,
-          0.9,
-        ).material.opacity = 0.42;
-      continue;
-    }
-    if (i % 4 === 2) {
-      for (let k = 0; k < 7; k++) {
-        const u = a + k * 0.018;
-        trim.line(
-          u,
-          u + 0.006,
-          1,
-          [
-            [r - 0.293, -0.118],
-            [r + 0.069, 0.101],
-          ],
-          edge,
-        );
-      }
-    } else {
-      deck.belt(a, b, 3, r + 0.12, 0, 0.496, h, i % 2 ? armor : edge, 0.033);
-      trim.stripe(a + 0.004, b - 0.004, 3, r + 0.126, 0, 0.095, carbon);
-      for (let k = 0; k < 12; k++) {
-        const u = a + 0.009 + k * 0.009;
-        if (rand() > 0.21)
-          lamp.stripe(
-            u,
-            u + 0.006,
-            1,
-            r + 0.132,
-            0,
-            0.034,
-            i % 5 ? ice : nacre,
-          );
-      }
-    }
+  const floor = lip - depth;
+  trim.tube(
+    [
+      [0.286, floor - 0.031],
+      [0.285, floor + 0.054],
+      [0.238, floor + 0.083],
+      [0, floor + 0.08],
+    ],
+    [carbon, armor, basalt],
+    36,
+  );
+  for (let i = 0; i < 15; i++) {
+    const a = (TAU * i) / 15;
+    trim.line(
+      a,
+      a + 0.348,
+      2,
+      [
+        [0.212, floor + 0.09],
+        [0.056, floor + 0.126],
+      ],
+      i % 2 ? armor : carbon,
+      { twist: 12 },
+    );
   }
+  lamp.tube(
+    [
+      [0.068, floor + 0.132],
+      [0.018, floor + 0.133],
+    ],
+    ice,
+    24,
+  );
+  lamp.tube(
+    [
+      [0.226, floor + 0.088],
+      [0.216, floor + 0.088],
+    ],
+    nacre,
+    40,
+  );
   finish();
 }
-export function citadel(sprite) {
-  palette ??= surface();
-  const root = group(),
-    shell = group(root);
-  skin(shell);
-  shell.userData.spin = -0.019;
-  engineHub(root, sprite);
-  for (const side of [-1, 1]) orbitalRing(root, side, sprite);
-  return root;
+
+// Materials, maps and immutable buffers are shared across the simulator and
+// the battle arena. Each caller still gets its own transform hierarchy.
+let template;
+export function citadel() {
+  if (!template) {
+    const small =
+      typeof navigator !== "undefined" &&
+      (navigator.maxTouchPoints > 0 ||
+        (navigator.hardwareConcurrency || 8) <= 4);
+    palette = surface();
+    template = group();
+    const body = group(template);
+    body.userData.spin = -0.019;
+    const { deck, trim, lamp, finish } = workshop(body);
+    shell(deck, trim, lamp, small);
+    channel(trim, lamp, small);
+    finish();
+    observatory(body, small);
+  }
+  return template.clone();
 }

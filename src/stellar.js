@@ -2,7 +2,7 @@ import { createDeepSky } from "./deepsky.js";
 import * as T from "three";
 import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
 import { texture, sprite } from "./world.js";
-import { makeFighter, animateFighter } from "./hangar.js";
+import { dress, makeFighter, animateFighter } from "./hangar.js";
 import { citadel } from "./bastion.js";
 const V = T.Vector3;
 let env;
@@ -192,14 +192,15 @@ export function showroom(system) {
     } else if (e.type !== "pointermove") hold = null;
   }
   function frame(gear, time, sector) {
-    if (key !== gear.ship + gear.color) {
+    if (key !== gear.ship + gear.color + "/" + (gear.skin ?? 0)) {
       if (ship) {
         turntable.remove(ship);
         ship.getObjectByName("Exhaust")?.material.dispose();
       }
       ship = makeFighter(gear.ship, gear.color);
+      if (gear.skin) dress(ship, gear.skin, gear.color);
       turntable.add(ship);
-      key = gear.ship + gear.color;
+      key = gear.ship + gear.color + "/" + (gear.skin ?? 0);
       begin = time;
       spin = tilt = 0;
     }

@@ -99,8 +99,11 @@ public:
     FString PortName(int32 Id) const;
     int32 Follow() const;
     int32 PlayerNumber=0, Seat=-1, Waiting=0, Watching=0, Position=0, Active=0, View=0;
-    int32 PageId=1, Selection=0, Paint=0, Handling=0, Waypoint=-1, TotalXP=0;
+    int32 PageId=1, Selection=3, Paint=0, Handling=0, Waypoint=-1, TotalXP=0;
     int32 LastScore=0, LastScene=-1;
+    // Local recap kept across automatic restarts. Never store another seat's stats.
+    int32 ResultWorld=-1, ResultPoints=0, ResultBots=0;
+    bool bWonRound=false,bDraw=false;
     bool bDirector=false,bReady=false,bCockpit=false,bSilent=false,bClean=false,bSnap=true,bMap=false;
     float SendIn=0,LookYaw=0,LookPitch=0,ViewYaw=0,ViewPitch=0,MessageFor=0,Transition=0;
     float ActionTime=0,TrailTime=0,ElapsedSinceFrame=0;

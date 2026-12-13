@@ -90,9 +90,9 @@ void AApogeeHUD::DrawHUD(){
         Text(TEXT("A P O G E E"),A+47,B,27,White);
     };
     auto Vehicle=[&](int Model)->FString{
-        static const TCHAR* Names[]={TEXT("Kestrel"),TEXT("Vesper"),TEXT("Atlas")};
+        static const TCHAR* Names[]={TEXT("Kestrel"),TEXT("Vesper"),TEXT("Atlas"),TEXT("X-wing T-65"),TEXT("Millennium Falcon"),TEXT("TIE fighter"),TEXT("Naboo N-1")};
         static const TCHAR* Rockets[]={TEXT("Falcon 9"),TEXT("SLS"),TEXT("Soyuz")};
-        return Sector==apo::Launch?Rockets[Model]:Names[Model];
+        return Sector==apo::Launch?Rockets[Model%3]:Names[Model];
     };
     int32 Bots=0;
     for(const auto& Craft:F.ships) if(Craft.live&&Craft.bot) ++Bots;
@@ -134,7 +134,7 @@ void AApogeeHUD::DrawHUD(){
             Button(26,Left,Top+305,Width,62,TEXT("Multiplayer"));
             Button(1,Left,Top+375,Width,58,TEXT("Fly now"));
             Button(2,Left,Top+441,Width,58,TEXT("Choose a destination"));
-            Button(3,Left,Top+507,205,56,TEXT("Hangar"));
+            Button(3,Left,Top+507,205,56,TEXT("Choose ship"));
             Button(4,Left+215,Top+507,205,56,TEXT("Controls"));
             Text(P->SectorName(Sector).ToUpper(),W-65,H-111,18,Cyan,1,true,90);
             Text(Vehicle(S.model),W-65,H-86,33,White,1);
@@ -153,6 +153,7 @@ void AApogeeHUD::DrawHUD(){
             Button(5,Left+Width+32,Top+294,264,52,TEXT("Main menu"));
             Button(28,Left+Width+32,Top+353,264,52,FString(TEXT("Graphics    /    "))+P->GraphicsName());
             Button(27,Left+Width+32,Top+412,264,52,TEXT("Quit"));
+            if(!P->bStream)Button(32,Left+Width+32,Top+471,264,52,P->ResultWorld>=0?TEXT("Share result"):TEXT("Invite on X"));
             if(Sector!=apo::Launch&&!F.battle){
                 const float TX=W-385;
                 Box(TX-20,Top+75,338,384,Shade(Night,.74f));
@@ -164,13 +165,22 @@ void AApogeeHUD::DrawHUD(){
             }
         }else if(P->PageId==3){
             Text(TEXT("Hangar"),Left,Top,54);
-            Text(TEXT("Choose your craft and tune its handling."),Left,Top+70,21,Paper);
-            for(int n=0;n<3;n++)Button(10+n,Left,Top+115+n*68,Width,58,Vehicle(n),false,P->Selection==n);
+            const bool Fleet=apo::fleet(Sector);
+            const int Chosen=apo::frameFor(Sector,P->Selection);
+            const float Span=Fleet?488:Width;
+            Text(Fleet?TEXT("Choose a ship for orbit, Meridian and Mars."):TEXT("Choose your craft and tune its handling."),Left,Top+70,21,Paper);
+            if(Fleet){
+                for(int n=0;n<4;n++)Button(40+n,Left,Top+109+n*56,291,49,Vehicle(3+n),false,Chosen==3+n);
+                for(int n=0;n<3;n++)Button(10+n,Left+304,Top+109+n*56,184,49,Vehicle(n),false,Chosen==n);
+                static const TCHAR* Sizes[]={TEXT("13.4 m"),TEXT("34.75 m"),TEXT("8.99 m"),TEXT("11 m")};
+                if(Chosen>=3)Text(FString(TEXT("Length   "))+Sizes[Chosen-3],Left+310,Top+292,18,Cyan);
+            }else for(int n=0;n<3;n++)Button(10+n,Left,Top+115+n*68,Width,58,Vehicle(n),false,Chosen==n);
             static const TCHAR* PaintNames[]={TEXT("Glacier"),TEXT("Flare"),TEXT("Ion"),TEXT("Graphite"),TEXT("Copper"),TEXT("Lagoon"),TEXT("Orchid")};
             static const TCHAR* Tunes[]={TEXT("Balanced"),TEXT("Agile"),TEXT("High speed"),TEXT("Endurance")};
-            Button(13,Left,Top+341,Width,58,FString(TEXT("Paint    /    "))+PaintNames[P->Paint]);
-            Button(14,Left,Top+410,Width,58,FString(TEXT("Handling    /    "))+Tunes[P->Handling]);
-            Button(1,Left,Top+504,Width,61,TEXT("Fly this craft"),true);
+            if(Chosen<3)Button(13,Left,Top+341,Span,58,FString(TEXT("Paint    /    "))+PaintNames[P->Paint]);
+            else Text(TEXT("Original colours    /    Flight scale"),Left,Top+359,20,Paper);
+            Button(14,Left,Top+410,Span,58,FString(TEXT("Handling    /    "))+Tunes[P->Handling]);
+            Button(1,Left,Top+504,Span,61,TEXT("Fly this craft"),true);
         }else if(P->PageId==4){
             Text(TEXT("Flight controls"),Left,Top,49);
             const TCHAR* Keys[]={TEXT("W  /  S"),TEXT("A  /  D"),TEXT("E  /  Q    or    Up  /  Down"),TEXT("Shift  /  Space"),TEXT("Mouse  /  L"),TEXT("C  /  H"),TEXT("F  /  X"),
@@ -183,6 +193,27 @@ void AApogeeHUD::DrawHUD(){
                 Text(Phrases[i],Left+245,Top+90+i*36,20);
             }
             Button(1,Left,Top+557,Width,58,TEXT("Return to flight"),true);
+        }else if(P->PageId==8){
+            const bool Recap=P->ResultWorld>=0;
+            Text(Recap?TEXT("Last round"):TEXT("Fly together"),Left,Top+4,55);
+            Box(Left,Top+105,585,160,Shade(Night,.84f));
+            Box(Left,Top+105,4,160,Cyan);
+            if(Recap){
+                Text(P->SectorName(P->ResultWorld).ToUpper(),Left+24,Top+122,18,Cyan,0,false,88);
+                Text(P->bDraw?TEXT("Draw"):P->bWonRound?TEXT("Victory"):TEXT("Round complete"),Left+24,Top+156,35);
+                Text(FString::Printf(TEXT("Score   %d        Players   %d        Bots   %d"),P->ResultPoints,4-P->ResultBots,P->ResultBots),Left+24,Top+215,22,Paper);
+            }else{
+                Text(TEXT("WEB ARENA"),Left+24,Top+129,19,Cyan,0,false,88);
+                Text(TEXT("Four seats in orbit"),Left+24,Top+164,35);
+                Text(TEXT("Join or watch from a browser."),Left+24,Top+218,22,Paper);
+            }
+            Text(TEXT("The post links to the public web arena."),Left,Top+303,22,Paper);
+            Text(TEXT("Your local session stays private."),Left,Top+336,22,Paper);
+            Button(33,Left,Top+395,Width,62,TEXT("Open draft on X"),true);
+            Button(1,Left,Top+470,Width,54,TEXT("Return to flight"));
+#if PLATFORM_MAC
+            Text(TEXT("Record a clip on Mac with Shift + Cmd + 5."),Left,Top+556,19,Cyan);
+#endif
         }else if(P->PageId==6){
             Text(TEXT("Join a pilot"),Left,Top+50,54);
             Text(TEXT("Enter the host's local IPv4 address."),Left,Top+132,23,Paper);
@@ -381,6 +412,8 @@ void AApogeeHUD::DrawHUD(){
     if(Watch)Guide=TEXT("LEFT / RIGHT    Cycle pilots       F    Join or leave queue");
     if(S.dead>0)Main=FString::Printf(TEXT("Hull lost     /     Returning in %d"),FMath::CeilToInt(S.dead));
     if(F.intermission>0&&F.winner>=0)Main=FString::Printf(TEXT("%s wins    /    Next round in %d"),*P->Callsign(F.winner),FMath::CeilToInt(F.intermission));
+    if(F.intermission>0&&F.winner<0)Main=FString::Printf(TEXT("Draw    /    Next round in %d"),FMath::CeilToInt(F.intermission));
+    if(F.intermission>0&&!Watch&&!P->bStream)Guide=TEXT("T    Share result       TAB    Navigation");
     if(P->MessageFor>0)Main=P->Message;
     if(!Watch&&!F.battle&&!Launch&&!S.foot&&S.guide<0&&!AtGoal&&F.elapsed>17&&Goal==F.target(S))
         Main=FString::Printf(TEXT("%d / 5    %s"),1+S.stage%5,*Main);

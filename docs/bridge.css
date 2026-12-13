@@ -1674,3 +1674,207 @@ body:is([data-view="battle"], [data-view="surface"]) #flight {
     bottom: 4vh;
   }
 }
+
+/* Optional local recordings and invitation drafts */
+#recordClip.armed {
+  border-color: #ff7f67;
+  background: #471814e0;
+  color: #ff967a;
+}
+#recordClip.armed svg {
+  fill: currentColor;
+}
+#bridge #recaps {
+  color: #ffe4ce;
+  border: 1px solid #ffc8a259;
+  min-height: 30px;
+  padding: 0 0.72em;
+  border-radius: 7px;
+  background: #301b10bd;
+}
+#modal:has(#reel) {
+  width: min(650px, 96vw);
+}
+#reel,
+.inviteActions {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+#reel > * {
+  min-width: 0;
+}
+#reel .reelFrame {
+  background: #01050b;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid #ebfbff30;
+}
+.reelFrame :is(video, img) {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 42dvh;
+  object-fit: contain;
+  touch-action: auto;
+}
+#modal .reelRow,
+.reelTabs,
+.reelActions,
+.resultActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.reelRow {
+  justify-content: space-between;
+}
+#reel .reelRow strong {
+  font: 600 clamp(17px, 2.4vw, 25px) Wide;
+}
+#reel .reelRow span,
+#reel small,
+.inviteActions small {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.45;
+  color: #bbcadc;
+}
+#reel .postText {
+  font: 500 15px/1.45 Body;
+  margin: 0;
+  color: #e6f4ff;
+  user-select: text;
+}
+#reel .reelActions button,
+.resultActions button,
+.postX {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  height: 45px;
+  padding: 0 12px;
+  border: 1px solid #cfe7ff40;
+  background: #182639;
+  color: #eff8ff;
+  font: 750 14px Body;
+  cursor: pointer;
+  text-decoration: none;
+}
+#reel .reelActions > *,
+.resultActions > * {
+  flex: 1;
+}
+#reel button[hidden],
+#bridge button[hidden] {
+  display: none;
+}
+.postX,
+#bridge .resultActions button:first-child {
+  background: #ff743b;
+  color: #100d08;
+  border-color: transparent;
+}
+.postX:hover {
+  background: #ff8a5a;
+}
+.postX:not([href]) {
+  pointer-events: none;
+  opacity: 0.65;
+}
+.inviteActions input[aria-invalid="true"] {
+  border-color: #ff966d;
+}
+#reel textarea {
+  background: #040916;
+  color: white;
+  border: 1px solid #8092af;
+  border-radius: 10px;
+  padding: 10px;
+  user-select: text;
+}
+#reel #copyCaption {
+  color: #bce6ff;
+  gap: 8px;
+  min-height: 34px;
+}
+#reel button svg {
+  height: 16px;
+  width: 16px;
+}
+#reel .reelTabs button {
+  font: 650 13px Body;
+  color: #adbed6;
+  border-radius: 20px;
+  padding: 7px 10px;
+}
+#reel .reelTabs button[aria-pressed="true"] {
+  color: white;
+  background: #2c4360;
+}
+#reel .reelTabs button:hover,
+#reel .reelActions button:hover {
+  background: #2c4360;
+  color: white;
+}
+#bridge .resultActions {
+  margin-top: 13px;
+}
+#bridge #report:not([hidden]) {
+  max-height: 78dvh;
+  overflow: auto;
+  pointer-events: auto;
+  touch-action: pan-y;
+  z-index: 10;
+}
+#bridge .resultActions button {
+  height: 38px;
+  padding: 0 7px;
+  font-size: 13px;
+}
+#bridge #flightTools {
+  gap: 9px;
+}
+@media (max-width: 620px) {
+  #bridge #recordClip {
+    position: absolute;
+    left: 0;
+    top: 43px;
+  }
+  #bridge .underCta:has(#recaps:not([hidden])) {
+    gap: 8px;
+    justify-content: space-between;
+  }
+  #bridge .underCta:has(#recaps:not([hidden])) button {
+    font-size: 12px;
+  }
+  #reel .reelActions button,
+  #reel .postX {
+    font-size: 13px;
+    padding: 0 8px;
+    gap: 4px;
+    white-space: nowrap;
+  }
+  #reel .reelTabs {
+    gap: 3px;
+  }
+  #reel .reelTabs button {
+    font-size: 12px;
+    padding: 7px 6px;
+  }
+}
+#fleetName { position:relative;display:flex;align-items:center;gap:12px; }
+#fleetName>svg {width:20px;flex-shrink:0;color:#e3efff;}
+#fleetName select {position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:16px}
+#fleetName:focus-within {outline:1px solid #78eaff;outline-offset:4px;}
+#shipTitle[data-fit="mid"] {font-size:clamp(23px,calc(var(--pane)*.106),62px)}
+#shipTitle[data-fit="long"] {font-size:clamp(17px,calc(var(--pane)*.075),42px)}
+#fleetRow:not([hidden]), #eventChoice {display:flex;align-items:center;justify-content:space-between;font:13px Mono;color:#ccdef0}
+#fleetRow:not([hidden]) {min-height:32px;margin:var(--space) 0}
+#eventChoice {margin:12px 0;}
+#eventChoice select {max-width:76%;min-height:44px;background:#102239;color:white;border:1px solid #405d75;border-radius:7px;padding:4px 12px;font-size:16px;cursor:pointer}
+#paints[hidden] {display:none}
+@media (max-height:610px) {#fleetRow:not([hidden]){min-height:21px;margin:5px 0}}

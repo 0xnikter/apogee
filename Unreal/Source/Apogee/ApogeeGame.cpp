@@ -109,7 +109,8 @@ void AApogeeMode::UpdateSeats(bool Restart){
         if(Crew[i]!=id||!id)S={};
         Crew[i]=id;
         S.live=id>0||Sim.battle;S.bot=!id&&Sim.battle;
-        if(S.bot){S.model=(i+1)%3;S.tint=i+2;}
+        if(S.bot){S.model=apo::fleet(Sim.world)?(i==1?5:i==2?4:i==3?6:3):(i+1)%3;S.tint=i+2;}
+        S.model=apo::frameFor(Sim.world,S.model);
         Sim.keys[i]={};Sim.spawn(i,Scene,true);
     }
     SendTime=0;
@@ -127,8 +128,8 @@ void AApogeeMode::Command(AApogeePilot* P,int32 What,int32 Argument){
     if(What==apo::Guide&&Argument>=-1&&Argument<=8&&Sim.world!=apo::Station&&Sim.world!=apo::Launch&&!S.foot&&S.dead<=0){
         S.guide=Argument;
     }
-    if(What==apo::Fit&&Argument>=0&&Argument<84){
-        S.model=Argument%3; S.tint=(Argument/3)%7; S.tune=Argument/21;
+    if(What==apo::Fit&&Argument>=0&&Argument<196){
+        S.model=apo::frameFor(Sim.world,Argument%7); S.tint=(Argument/7)%7; S.tune=Argument/49;
     }
     if(What==apo::Interact||What==apo::Ping){
         if(What==apo::Ping&&Sim.world==apo::Orbit&&Id==Director&&!Sim.battle&&S.v.len()<40){

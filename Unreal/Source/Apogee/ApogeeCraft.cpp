@@ -461,7 +461,7 @@ static int32 BodyId(int32 Environment, int32 Variant)
         case Ocean: return 7 + Variant;
         case Launch: return 10 + Variant;
         case Station: return INDEX_NONE;
-        default: return 1 + Variant;
+        default: return Variant >= 3 ? 37 + Variant : 1 + Variant;
     }
 }
 } // namespace ApogeeCraftData
@@ -520,7 +520,7 @@ UProceduralMeshComponent* AApogeeCraft::LoadPart(int32 Id, USceneComponent* Pare
         }
         uint32 Texture = Section.Texture;
         if ((Section.Flags & DisplayFlag) != 0u)
-            Texture += Hull + (Environment == Launch ? 3 : 0);
+            Texture += Hull % 3 + (Environment == Launch ? 3 : 0);
         auto* Material = Finish(Mesh, Base, Tint, Section.Metallic, Section.Roughness,
                                 Section.Emission, Texture);
         Section.Upload(Mesh, Next);
@@ -592,7 +592,7 @@ void AApogeeCraft::Configure(int32 Biome, int32 Variant, FLinearColor Paint)
 {
     using namespace ApogeeCraftData;
     const int32 NewEnvironment = FMath::Clamp(Biome, 0, 6);
-    const int32 NewHull = FMath::Clamp(Variant, 0, 2);
+    const int32 NewHull = FMath::Clamp(Variant, 0, (NewEnvironment==1 || NewEnvironment==3 || NewEnvironment==6) ? 6 : 2);
     Paint.A = 1.f;
     if (Environment == NewEnvironment && Hull == NewHull && Livery.Equals(Paint)) return;
     ResetParts();
@@ -633,7 +633,8 @@ FVector AApogeeCraft::Eye() const
         static constexpr double Seat[] = {6550,8550,3680};
         return V(0,0,Seat[Hull]);
     }
-    const V Fighters[] = {V(102.2,0,82.8), V(76.2,0,77.3), V(100,0,111.3)};
+    const V Fighters[] = {V(102.2,0,82.8), V(76.2,0,77.3), V(100,0,111.3),
+        V(-31,0,68), V(205,266.6,42.2), V(43,0,5), V(-14,0,54)};
     const V Divers[] = {V(136.9,0,89.7), V(119.3,0,84.3), V(128.9,0,102.9)};
     return Environment == Ocean ? Divers[Hull] : Fighters[Hull];
 }

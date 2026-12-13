@@ -9,6 +9,16 @@ struct TestRange:Space {
     bool blocked(V p,float r) const override {return p.x+r>=wall;}
 };
 int main(){
+    for (int hull=0;hull<7;hull++){
+        for(int zone=0;zone<7;zone++){
+            int id=frameFor(zone,hull);
+            assert(id>=0&&id<7);
+            if(zone==Orbit||zone==City||zone==Mars)assert(id==hull);
+            else assert(id>=0&&id<3);
+            assert(airframeClass(id)>=0&&airframeClass(id)<3);
+        }
+    }
+    assert(airframeClass(3)==0&&airframeClass(4)==2&&airframeClass(5)==1&&airframeClass(6)==1);
     Roster queue;
     for(int id=1;id<=12;++id){queue.join(id);queue.join(id);}
     assert(queue.count()==4 && queue.waiting==8 && queue.position(5)==1);
@@ -56,6 +66,10 @@ int main(){
     assert(b.dead&&a.score==1&&a.xp==100);a.score=10;m.step(env);
     assert(m.intermission>0&&m.winner==0);
     puts("PASS arcade duel, winner and intermission");
+    m={};m.world=Orbit;m.battle=true;m.remain=tick*.5f;
+    a.live=b.live=true;a.p={0,0,50};b.p={0,0,-50};
+    m.step(env);assert(m.intermission>0&&m.winner==-1);
+    puts("PASS equal scores show a draw");
     m={};m.world=Launch;a.live=true;m.countdown=true;
     for(int n=0;n<38*120;++n)m.step(env);
     assert(a.p.z>8000);

@@ -1,5 +1,8 @@
 APOGEE / Image, model and software credits
 
+Independent fan interpretations of four Star Wars craft. Rights to the underlying designs and names remain with their respective owners. No affiliation or endorsement.
+Reference list and scale notes at https://github.com/0xnikter/apogee/blob/main/Unreal/CREDITS.md
+
 Starfire by Scott Buckley, www.scottbuckley.com.au, CC BY 4.0.
 https://www.scottbuckley.com.au/library/starfire/
 https://creativecommons.org/licenses/by/4.0/

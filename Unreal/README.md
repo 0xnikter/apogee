@@ -4,6 +4,27 @@ A native C++ spaceflight game for Apple Silicon. Fly a rocket from the Florida c
 
 ![Orbit with the station and Helix Citadel](Frames/Orbit.jpg)
 
+## Fly the new fleet
+
+![Fleet selection](Frames/FleetHangar.jpg)
+
+Open **Choose ship** from the main menu or press **B** in orbit. Select a hull, choose a handling profile and press **Fly this craft**. For a close pass, press **Tab**, choose **Helix Citadel** from local waypoints and press **G** to engage guidance if needed. Move the mouse to look around. Press **H** for an unobstructed view.
+
+| Ship | Handling class | Reference length | Blender scene |
+| --- | --- | --- | --- |
+| X-wing T-65 | Interceptor | 13.4 m | T65.blend |
+| Millennium Falcon | Heavy | 34.75 m | Freighter.blend |
+| TIE fighter | Agile | 8.99 m | Twin.blend |
+| Naboo N-1 | Agile | 11 m | N1.blend |
+
+The reference lengths come from the Star Wars Databank. These are independently modelled fan interpretations with estimated proportions. Flight models are scaled to the camera, city lanes and shared collision rules. They use the existing flight instruments with individual eye positions. The four signature liveries are fixed. Kestrel, Vesper and Atlas retain the paint controls.
+
+Fleet ships fly in Earth orbit, Meridian and on Mars. Launch vehicles, Caldera bikes and Pelagos submersibles use their own three choices. Helix is a custom station with a working approach waypoint, a recessed dish and an equatorial channel.
+
+### Share a flight
+
+Use **Tab → Invite on X** in native play or **T** at the end of a skirmish to prepare a draft. The link opens the public web arena. LAN addresses stay local. For a video, use **Record** in the local streaming client, stop within 60 seconds and download the clip. Add the saved file in the X composer before posting. The bridge records game audio when available. It does not access a microphone.
+
 ## Meridian in one take
 
 Select **Choose a destination → Meridian**. In the hangar (**B**), choose **Kestrel**. Press **H** for a clean view and **L** to centre the camera. From the starting pad, hold **W** with no climb input to skim between the buoys and under the train. Press **Space** to brake. For a higher route, press **G** from the pad and the flight computer will climb above the lower bridge and stop near Prism Pier.
@@ -57,6 +78,10 @@ The native game uses its own sessions and a local profile. The public WebGL game
 
 ## In-game views
 
+| Caldera turbine field | Vesper over Meridian |
+| --- | --- |
+| ![Sunmill](Frames/SunmillRace.jpg) | ![Vesper](Frames/VesperBow.jpg) |
+
 | Flight menu | Current match |
 | --- | --- |
 | ![Main menu](Frames/Home.jpg) | ![Multiplayer and human flight seats](Frames/Multiplayer.jpg) |
@@ -97,12 +122,25 @@ To edit the exterior, open the blend in Blender 4.5, save your changes and run `
 
 `Tools/Kestrel.py` regenerates the source scene from scratch and overwrites the blend and the baked hull. Keep a copy of hand edits before running it.
 
+## Editing the fleet
+
+The Blender scenes in `SourceMedia` are editable. They use metres, +X forward and +Z up. The scene property `drive_centres` holds each glow origin and radius. Make a backup before regenerating a source file. To re-export your edits, use a Python environment with Blender `bpy==4.5.17`. The geometry generators also use `zstandard`. The included archive is sufficient to play.
+
+```sh
+python3 -I Tools/BakeVesper.py
+python3 -I Tools/BakeFleet.py
+```
+
+With a full web checkout, pass `--web ../docs/assets` to BakeFleet.py to update the four compressed browser hulls at the same time. To rebuild the source geometry from the procedural scripts, run Cinema.py with AIRFRAME set to 40 or 43, Freighter.py for 41 and Twin.py for 42, then run BakeFleet.py. The generation scripts overwrite the associated Blender scenes.
+
+The development arguments `-Fly -Sector=3 -Airframe=3` start in the X-wing. Use 4, 5 or 6 for the Falcon, TIE or N-1. Add `-FleetReview` for screenshots or `-FleetPass -benchmark -fps=30` for a 480-frame camera run. Both exit automatically and are excluded from Shipping.
+
 ## Extending the game
 
 * `Source/Apogee/Flight.h` contains the fixed-step simulation, handling, contact response, guidance, scoring, bot behavior and pilot queue. Physics uses metres and seconds. Rendering converts to Unreal centimetres.
 * `ApogeeGame` handles admission, the authoritative simulation, server actions and network snapshots. `ApogeePilot` manages local input, camera, audio and interpolation. `ApogeeHUD` draws the English interface.
 * `ApogeeWorld` builds nearby terrain, landmarks, ports, water and moving traffic. `ApogeeOrbit` owns the launch complex, orbital landmarks and station interior.
-* `ApogeeCraft` reads the included binary geometry library. To regenerate it, run `node Tools/ExportCraft.mjs /path/to/apogee` against the web repository with its npm dependencies installed. Then run `python3 -I Tools/BakeKestrel.py` to restore the Blender hull. No JavaScript runs in the native game.
+* `ApogeeCraft` reads the included binary geometry library. To regenerate it, run `node Tools/ExportCraft.mjs /path/to/apogee` against the web repository with its npm dependencies installed. Then run `python3 -I Tools/BakeKestrel.py` to restore Kestrel. Finish with BakeVesper.py and BakeFleet.py as above. No JavaScript runs in the native game.
 * `Tools/Import.py` builds material graphs with Unreal's editor API. Edit those definitions before reimporting, since reimport replaces the generated graphs. `Tools/Score.py` recreates original sound effects with NumPy and SciPy.
 * `Tests/Flight.cpp` and `Tests/Assist.cpp` can be compiled with clang++ -std=c++20. `Tests/Network.py` launches a Development listen server and four clients on loopback. `-ApogeeProbe -benchmark -fps=30` runs an engine-level test through orbit, docking, walking, assisted travel and a match.
 

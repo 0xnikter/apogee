@@ -11,6 +11,9 @@ constexpr float rad = .01745329252f, tick = 1.f / 120;
 constexpr int capacity = 4;
 constexpr int maxclients = 32;
 enum Sector { Dust, City, Tide, Orbit, Launch, Station, Mars };
+inline bool fleet(int sector) {return sector==City||sector==Orbit||sector==Mars;}
+inline int frameFor(int sector,int choice){return fleet(sector)?choice:choice%3;}
+inline int airframeClass(int id){return id==3?0:id==4?2:id>=5?1:id;}
 enum Button { Forward=1, Reverse=2, Left=4, Right=8, Rise=16, Dive=32, Boost=64, Brake=128, Shoot=256, Jump=512 };
 enum Action { Interact=1, Reset, LeaveSeat, RequestSeat, Respawn, ToggleBattle, Travel, Fit, Ping, Start, Skip, Refit, Guide };
 inline float sat(float x) { return std::clamp(x,0.f,1.f); }
@@ -245,7 +248,7 @@ struct Match {
         s.lastHit=std::max(0.f,s.lastHit-dt);s.shield=std::max(0.f,s.shield-dt);
         if(s.lastHit<=0) s.hp=std::min(100.f,s.hp+dt*4);
         const bool walk=s.foot, sand=world==Dust;
-        const float maxTurn=walk?115.f:(sand?83.f:61.f)*(s.tune==1?1.19f:1.f)*(s.model==2?.86f:1.f);
+        const float maxTurn=walk?115.f:(sand?83.f:61.f)*(s.tune==1?1.19f:1.f)*(airframeClass(s.model)==2?.86f:1.f);
         s.yawRate=lag(s.yawRate,in.turn*maxTurn,walk?10.f:(s.tune==1?6.5f:4.7f),dt);
         s.yaw=delta(s.yaw+s.yawRate*dt);
         s.liftRate=lag(s.liftRate,in.lift,5.f,dt);
@@ -254,7 +257,7 @@ struct Match {
         s.fast=!walk && in.down(Boost)&&s.power>.015f&&!in.down(Brake);
         s.power=sat(s.power+dt*(s.fast?-.19f:in.down(Boost)?0.f:(s.tune==3?.155f:.097f)));
         const float maxSpeed=(world==Orbit?176.f:world==City?105.f:world==Tide?56.f:sand?68.f:93.f)
-            *(s.tune==2?1.115f:1.f)*(s.model==1?1.07f:s.model==2?.91f:1.f);
+            *(s.tune==2?1.115f:1.f)*(airframeClass(s.model)==1?1.07f:airframeClass(s.model)==2?.91f:1.f);
         const bool stop=in.down(Brake);
         const float speed=walk?(world==Station?3.4f:in.down(Boost)?8.f:4.2f):maxSpeed;
         float cmd=stop?0.f:s.fast?1.65f:in.gas*(in.gas<0&&!walk?.32f:1.f);
@@ -317,9 +320,12 @@ struct Match {
             }
         }
         if(battle){
-            remain-=dt; int leader=0;
-            for(int i=1;i<capacity;i++)if(ships[i].score>ships[leader].score)leader=i;
-            if(remain<=0||ships[leader].score>=10){winner=leader;intermission=6;}
+            remain-=dt; int leader=-1, best=-1;
+            for(int i=0;i<capacity;i++)if(ships[i].live){
+                if(ships[i].score>best){best=ships[i].score;leader=i;}
+                else if(ships[i].score==best)leader=-1;
+            }
+            if(remain<=0||best>=10){winner=leader;intermission=6;}
         }
     }
 };

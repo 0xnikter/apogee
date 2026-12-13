@@ -8,9 +8,17 @@ A browser spaceflight game in English, built with Three.js, WebGL 2 and Web Audi
 
 ## Play now
 
-Pick Kestrel, Vesper or Atlas. Paint the hull and choose a speed, shield or agility upgrade. **Play online** joins an open battle. Click the arena name for Earth orbit, Mars frontier or Lunar eclipse. If someone is already playing, the arena picker lists public rooms with the number of human pilots. **Friends → Create room** opens a private match and a link for friends. Guests can start instantly. **Sign in → Create a pilot** saves online XP and equipment across browsers. There is no email recovery.
+Select the ship name or use the arrows in the hangar. Try the [X-wing](https://apogee-sim.vercel.app/?craft=xwing), [Falcon](https://apogee-sim.vercel.app/?craft=falcon), [TIE](https://apogee-sim.vercel.app/?craft=tie) or [N-1](https://apogee-sim.vercel.app/?craft=n1). Kestrel, Vesper and Atlas offer custom paint. Choose a speed, shield or agility upgrade. **Play online** joins an open battle. Click the arena name for Earth orbit, Mars frontier or Lunar eclipse. If someone is already playing, the arena picker lists public rooms with the number of human pilots. **Friends → Create room** opens a private match and a link for friends. Guests can start instantly. **Sign in → Create a pilot** saves online XP and equipment across browsers. There is no email recovery.
 
 Up to eight pilots fly in each room. Labeled bots fill the field until five ships are flying and give way to new arrivals. Steer into range, hold fire and keep moving. The first to 10 eliminations or the leader after three minutes wins. Human kills earn 20 XP, bots 10 and winning 50. Every 100 XP advances a level. Bot practice works offline after the assets have loaded and awards no account XP. Collisions with the central station or another ship destroy your hull. A respawn gives two seconds of protection.
+
+## Invite and record
+
+Choose **Friends → Create room** for a private match. Use **Invite on X** to prepare a draft with the room link and an optional friend’s handle. Anyone with the link can join. Share the public live arena if you want to keep a room private.
+
+In a supported browser, press **T** or tap the video button to record. Tap it again to preview your highlight. Keep a local copy with **Save** before reloading. The game retains up to three short cuts in the current tab. Recordings include game effects when supported and exclude microphone audio. After a match, open **Share result** or **Highlights** for a recap. X opens a text draft. Add your saved file in the composer.
+
+These independent fan models use [film design references](Unreal/CREDITS.md#visual-references), estimated proportions and shared flight classes. Their exterior geometry loads on demand. Cockpit instruments and collision distances follow Apogee rules. Caldera and Pelagos retain their local vehicles.
 
 ## Live arena
 

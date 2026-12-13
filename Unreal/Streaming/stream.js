@@ -4,6 +4,7 @@ import {
   Logger,
   LogLevel,
 } from '@epicgames-ps/lib-pixelstreamingfrontend-ue5.8'
+import { highlights } from './highlights.js'
 
 Logger.InitLogging(LogLevel.Warning, false)
 
@@ -32,6 +33,7 @@ function releaseKeys() {
   for (const key of keys) document.dispatchEvent(new KeyboardEvent('keyup', key))
 }
 window.addEventListener('blur', releaseKeys)
+const clips = highlights({ releaseKeys })
 
 function showCount(id, value) {
   const element = $(id)
@@ -83,6 +85,7 @@ function end(reason) {
   clearInterval(refresh)
   releaseKeys()
   ended = true
+  const reviewing = clips.leave()
   $('bar').hidden = true
   $('join').hidden = false
   $('title').textContent = 'Flight ended'
@@ -94,6 +97,7 @@ function end(reason) {
   stream?.disconnect()
   for (const pc of mirrors.values()) pc.close()
   $('view').replaceChildren()
+  return reviewing
 }
 function live() {
   if (connected || ended || !video?.videoWidth || video.paused || (!hasData && role === 'pilot')) return
@@ -105,7 +109,10 @@ function live() {
   $('view').dataset.active = role
   control.send('live')
   status()
-  if (role === 'pilot') video.focus()
+  if (role === 'pilot') {
+    clips.enable(video, stream)
+    video.focus()
+  }
 }
 function initMedia(el) {
   video = el
@@ -236,8 +243,7 @@ $('cancel').onclick =
   $('leave').onclick =
   $('retry').onclick =
     () => {
-      end('Disconnected.')
-      location.reload()
+      if (!end('Disconnected.')) location.reload()
     }
 $('play').onclick = () => (stream ? stream.play() : video?.play())
 $('audio').onclick = () => {

@@ -2257,3 +2257,292 @@ export function animateFighter(g, time, thrust = 0.3) {
     ? Math.min(1, Math.max(0, thrust))
     : 0.2;
 }
+
+// Cinema bodies are optional. Keep the four compressed files in memory but
+// retain decoded buffers only while a ship is using them. The original fighter
+// and its per-instance exhaust shader stay alive throughout a change of skin.
+const hullBytes = new Map(),
+  activeHulls = new Map(),
+  fittings = new WeakMap();
+
+function decodeHull(raw, skin) {
+  const view = new DataView(raw);
+  let at = 0;
+  function integer() {
+    const n = view.getUint32(at, true);
+    at += 4;
+    return n;
+  }
+  function scalar() {
+    const n = view.getFloat32(at, true);
+    at += 4;
+    if (!Number.isFinite(n)) throw Error("Invalid hull coordinate");
+    return n;
+  }
+  const count = integer(),
+    sockets = integer(),
+    anchors = integer();
+  if (!count || count > 64 || sockets > 128 || anchors !== 0)
+    throw Error("Invalid hull header");
+
+  // APC2 uses centimetres in UE's left-handed +X,+Y,+Z (forward,right,up).
+  // Undo the exporter reflection, preserving the original triangle winding.
+  // Limit long hulls to the flight envelope of the existing 7.8 m interceptors.
+  const unit = [0.0092, 0.0079, 0.01, 0.01][skin - 3];
+  const glow = new Maker();
+  const driveColor = [0xff367d, 0x54d9ff, 0xff2411, 0x818aff][skin - 3];
+  for (let i = 0; i < sockets; i++) {
+    const z = -scalar() * unit,
+      x = scalar() * unit,
+      y = scalar() * unit,
+      r = scalar() * unit;
+    if (!(r > 0 && r < 4)) throw Error("Invalid engine socket");
+    const width = r * (skin === 4 ? 1.65 : skin === 5 ? 1.8 : 1);
+    glow.flare(x, y, z + r * 0.1, width * 3.25, driveColor, 1);
+    glow.flare(x, y, z + r * 0.16, width * 1.72, driveColor, 4);
+    if (skin !== 5) glow.flare(x, y, z + r * 0.06, width * 0.97, driveColor, 2);
+  }
+
+  const parts = [];
+  for (let p = 0; p < count; p++) {
+    const flags = integer(),
+      texture = integer(),
+      vertices = integer(),
+      indices = integer(),
+      metalness = scalar(),
+      roughness = scalar(),
+      emission = scalar();
+    if (
+      !vertices ||
+      vertices > 250000 ||
+      !indices ||
+      indices > 900000 ||
+      indices % 3 ||
+      at + vertices * 32 + indices * 4 > raw.byteLength
+    )
+      throw Error("Invalid hull section");
+    const position = new Float32Array(3 * vertices),
+      normal = new Int16Array(3 * vertices),
+      uv = new Float32Array(2 * vertices),
+      color = new Uint8Array(3 * vertices);
+    for (let i = 0; i < vertices; i++) {
+      const j = 3 * i;
+      position[j + 2] = -scalar() * unit;
+      position[j] = scalar() * unit;
+      position[j + 1] = scalar() * unit;
+      normal[j] = view.getInt16(at + 2, true);
+      normal[j + 1] = view.getInt16(at + 4, true);
+      normal[j + 2] = -view.getInt16(at, true);
+      at += 8;
+      uv[2 * i] = scalar();
+      uv[2 * i + 1] = scalar();
+      color[j] = view.getUint8(at);
+      color[j + 1] = view.getUint8(at + 1);
+      color[j + 2] = view.getUint8(at + 2);
+      at += 4;
+    }
+    const idx =
+      vertices <= 65535 ? new Uint16Array(indices) : new Uint32Array(indices);
+    for (let j = 0; j < indices; j++) {
+      const k = integer();
+      if (k >= vertices) throw Error("Invalid hull triangle");
+      idx[j] = k;
+    }
+    const geo = new T.BufferGeometry();
+    geo.setIndex(new T.BufferAttribute(idx, 1));
+    geo.setAttribute("position", new T.BufferAttribute(position, 3));
+    geo.setAttribute("normal", new T.BufferAttribute(normal, 3, true));
+    geo.setAttribute("color", new T.BufferAttribute(color, 3, true));
+    geo.setAttribute("uv", new T.BufferAttribute(uv, 2));
+    geo.computeBoundingBox();
+    geo.computeBoundingSphere();
+    let mat,
+      name = "Hull";
+    if (emission >= 1) {
+      name = "Lights";
+      mat = new T.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
+      mat.color.multiplyScalar(Math.min(emission, 2.1));
+    } else if (roughness < 0.14 && color[0] < 35 && color[1] < 40) {
+      name = "Canopy";
+      mat = shared[glass];
+    } else {
+      const map = texture === 1002 ? shared[shell].map : null;
+      mat = new T.MeshStandardMaterial({
+        vertexColors: true,
+        metalness,
+        roughness,
+        map,
+        bumpMap: map,
+        bumpScale: 0.00195,
+      });
+      if (flags & 1) name = "Livery";
+    }
+    const part = new T.Mesh(geo, mat);
+    part.name = name;
+    parts.push(part);
+  }
+  if (at !== raw.byteLength) throw Error("Unexpected data after hull");
+  const exhaust = glow.finish().getObjectByName("Exhaust").geometry;
+  return { parts, exhaust };
+}
+
+async function fetchHull(entry) {
+  const {
+    skin,
+    controller: { signal },
+  } = entry;
+  let bytes = hullBytes.get(skin);
+  if (!bytes) {
+    const filename = "hull-" + (skin + 37) + ".bin";
+    const response = await fetch(
+      globalThis.AP_ASSETS?.[filename] || "assets/" + filename,
+      { signal },
+    );
+    if (!response.ok) throw Error("Could not load " + filename);
+    bytes = await response.blob();
+  }
+  const stream = bytes
+    .stream()
+    .pipeThrough(new DecompressionStream("deflate"), { signal });
+  const raw = await new Response(stream).arrayBuffer();
+  if (signal.aborted) return;
+  entry.model = decodeHull(raw, skin);
+  hullBytes.set(skin, bytes);
+}
+
+function retainHull(skin) {
+  let entry = activeHulls.get(skin);
+  if (!entry) {
+    entry = { skin, controller: new AbortController(), refs: 0 };
+    activeHulls.set(skin, entry);
+    entry.ready = fetchHull(entry);
+  }
+  entry.refs++;
+  return entry;
+}
+
+function releaseHull(entry) {
+  if (!entry || --entry.refs > 0) return;
+  activeHulls.delete(entry.skin);
+  if (!entry.model) {
+    entry.controller.abort();
+    return;
+  }
+  entry.model.exhaust.dispose();
+  for (const part of entry.model.parts) {
+    part.geometry.dispose();
+    if (part.material !== shared[glass]) part.material.dispose();
+  }
+}
+
+function cancelFit(state) {
+  if (!state.pending) return;
+  releaseHull(state.pending.entry);
+  state.pending = null;
+}
+
+function removeFit(ship, state) {
+  for (const part of state.parts) {
+    ship.remove(part);
+    if (part.name === "Livery") part.material.dispose();
+  }
+  state.parts = [];
+  state.jet.geometry = state.originalJet;
+  releaseHull(state.entry);
+  state.entry = null;
+}
+
+function recolor(parts, color) {
+  for (const part of parts)
+    if (part.name === "Livery") part.material.color.set(color);
+}
+
+// Returns true after an atomic swap. A failed, superseded or retired request
+// leaves the current model intact and resolves false. Repeated calls coalesce.
+export function dress(ship, skin, color) {
+  const jet = ship?.getObjectByName("Exhaust");
+  if (!jet?.geometry.attributes.engine || ship.userData.ride)
+    return Promise.resolve(false);
+  let state = fittings.get(ship);
+  const external = Number.isInteger(skin) && skin >= 3 && skin <= 6;
+  if (!state && !external) return Promise.resolve(true);
+  if (!state) {
+    const original = ship.children.filter(
+      (o) =>
+        o.isMesh &&
+        o !== jet &&
+        ["Hull", "Livery", "Hardware", "Lights", "Canopy", "Stencils"].includes(
+          o.name,
+        ),
+    );
+    state = {
+      jet,
+      original,
+      originalJet: jet.geometry,
+      parts: [],
+      entry: null,
+      pending: null,
+      retired: false,
+    };
+    fittings.set(ship, state);
+    const retire = () => {
+      jet.material.removeEventListener("dispose", retire);
+      state.retired = true;
+      cancelFit(state);
+      removeFit(ship, state);
+    };
+    jet.material.addEventListener("dispose", retire);
+  }
+  if (state.retired) return Promise.resolve(false);
+  if (!external) {
+    cancelFit(state);
+    if (state.entry) {
+      removeFit(ship, state);
+      ship.add(...state.original);
+      delete ship.userData.skin;
+    }
+    return Promise.resolve(true);
+  }
+  const ink = /^#[0-9a-f]{6}$/i.test(color) ? color : "#ff682f";
+  if (state.pending?.entry.skin === skin) {
+    state.pending.ink = ink;
+    return state.pending.ready;
+  }
+  cancelFit(state);
+  if (state.entry?.skin === skin) {
+    recolor(state.parts, ink);
+    return Promise.resolve(true);
+  }
+  const entry = retainHull(skin);
+  const request = { entry, ink };
+  state.pending = request;
+  request.ready = entry.ready
+    .then(() => {
+      if (state.pending !== request) return false;
+      const { parts, exhaust } = entry.model;
+      const next = parts.map((part) => {
+        const instance = part.clone();
+        if (instance.name === "Livery")
+          instance.material = part.material.clone();
+        return instance;
+      });
+      recolor(next, request.ink);
+      if (state.entry) removeFit(ship, state);
+      else for (const child of state.original) ship.remove(child);
+      jet.geometry = exhaust;
+      ship.add(...next);
+      state.entry = entry;
+      state.parts = next;
+      state.pending = null;
+      ship.userData.skin = skin;
+      return true;
+    })
+    .catch((error) => {
+      if (state.pending === request) {
+        cancelFit(state);
+        console.warn("Keeping current airframe.", error);
+      }
+      return false;
+    });
+  return request.ready;
+}

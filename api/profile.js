@@ -1,3 +1,4 @@
+import { fitted } from "../lib/matchPhysics.js";
 import { randomBytes } from "node:crypto";
 import pg from "pg";
 import { attachDatabasePool } from "@vercel/functions";
@@ -30,7 +31,12 @@ function gear(value) {
     !["balanced", "turn", "speed", "shield"].includes(value.tune)
   )
     return null;
-  return { ship: value.ship, color: value.color, tune: value.tune };
+  return {
+    ...fitted(value),
+    ship: value.ship,
+    color: value.color,
+    tune: value.tune,
+  };
 }
 async function allow(req, name) {
   const ip = String(

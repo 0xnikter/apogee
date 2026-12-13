@@ -387,7 +387,13 @@ static void Terrain(FKit& K, int32 Biome)
             const double T=Noise(P.X*.016,P.Y*.016);
             const uint32 C=Wet ? (N.Z>.92?0x72a399:0x366675) :
                 Red ? (N.Z>.93?0xd4673d:0x9c4631) : (N.Z>.94?0xe1ad76:0xc57948);
-            const double Shade=.86+.16*T+.18*Noise(P.X*.003,P.Y*.003)+.08*std::sin(P.Z*.92);
+            double Shade=.86+.16*T+.18*Noise(P.X*.003,P.Y*.003)+.08*std::sin(P.Z*.92);
+            if (Biome==Caldera && P.X>31 && P.X<856)
+            {
+                const double Width=std::abs(P.Y-Channel(P.X));
+                const double Reach=Ramp(31,71,P.X)*(1-Ramp(798,856,P.X));
+                Shade*=1-.31*Reach*(1-Ramp(7.1,16.9,Width));
+            }
             const int32 Index=S.Vertex(P-K.Origin,N,X,P.X,P.Y,Paint(C,Shade));
             if (I && J)
             {
@@ -470,8 +476,8 @@ static void Mesa(FKit& K, int32 Biome, V C, double RX, double RY, double H, uint
 
 static void Arch(FKit& K, int32 Biome, double X, int32 Id)
 {
-    const double Y=Channel(X)+(Id==0?49.0:0.0), H=Id==0?99.0:116.0+15*std::sin(Id*1.617);
-    const double Width=Id==0?138.0:111+11*std::cos(Id*1.18);
+    const double Y=Channel(X)+(Id==0?69.5:0.0), H=Id==0?103.0:116.0+15*std::sin(Id*1.617);
+    const double Width=Id==0?166.0:111+11*std::cos(Id*1.18);
     const V Origin(X,Y,0);
     const bool Red=Biome==Mars;
     FSection& S=K.Sections[Rock];
@@ -536,7 +542,7 @@ static void Dunes(FKit& K, int32 Biome, FSeed& Random)
     }
     for (int32 I=0; I<4; ++I)
     {
-        constexpr double Along[]={447,1508,2075,3491};
+        constexpr double Along[]={603,1508,2075,3491};
         const double X=Along[I];
         if (Red && I!=1 && I!=3) continue;
         if (std::abs(K.Origin.X-X)<Span*.5 && std::abs(K.Origin.Y-Channel(X))<Span*.5)
@@ -1840,6 +1846,330 @@ static void MarsSky(FKit& K)
     K.Orb(Polar(4100,-.621,1244),V(39,44,37),Paint(0x9d8582),Rock,20,11);
 }
 
+// Caldera • the overland passage through a half-buried solar collector.
+// The ring axis is X. The inner race turns as one rigid mesh while the two
+// outer collars, thrust bearings and cable stays form a static flying buttress.
+static V SunCentre() { return V(286,-25.5,9.6); }
+static V SunArc(double R,double Angle,double Axial)
+{
+    return V(Axial,R*std::cos(Angle),R*std::sin(Angle));
+}
+
+static void SunBand(FKit& K,V Centre,double R1,double R2,double X1,double X2,
+                    double Start,double Sweep,int32 Count,FColor Colour,int32 Finish=Surface)
+{
+    if (K.PhysicsOnly) return;
+    const V X(1,0,0);
+    for (int32 I=0; I<Count; ++I)
+    {
+        const double A=Start+Sweep*I/Count,B=Start+Sweep*(I+1)/Count;
+        const V Along=X*(X2-X1);
+        const V P=Centre+SunArc(R1,A,X1),Q=Centre+SunArc(R2,A,X1);
+        const V S=Centre+SunArc(R1,B,X1),T=Centre+SunArc(R2,B,X1);
+        const V D=SunArc(1,(A+B)*.5,0);
+        K.Panel(Finish,P,Q,T,S,Colour,-X);
+        K.Panel(Finish,P+Along,Q+Along,T+Along,S+Along,Colour,X);
+        K.Panel(Finish,Q,T,T+Along,Q+Along,Colour,D);
+        K.Panel(Finish,P,S,S+Along,P+Along,Colour,-D);
+        if (I==0) K.Panel(Finish,P,Q,Q+Along,P+Along,Colour,Cross(D,X));
+        if (I==Count-1) K.Panel(Finish,S,T,T+Along,S+Along,Colour,Cross(X,D));
+    }
+}
+
+static void SunRace(FKit& K)
+{
+    const V O(0,0,0);
+    const FColor Brass=Paint(0xc18147), Enamel=Paint(0xffe9bd);
+    const FColor ArcLight=Paint(0x71fbff,1,.97), Dark=Paint(0x293443);
+    SunBand(K,O,56.9,59.32,-3.3,3.3,0,Tau,112,Dark);
+    for (int32 I=0; I<48; ++I)
+    {
+        const double A=I*Tau/48;
+        SunBand(K,O,57.48,59.23,-4.65,-3.21,A,.12,3,I%4?Brass:Enamel);
+        SunBand(K,O,56.72,57.51,-4.68,3.34,A+.019,.083,2,I%3?ArcLight:Brass);
+        const V U=SunArc(56.96,A,-3.52),W=SunArc(56.96,A+.11,3.61);
+        const V M=SunArc(54.9,A+.064,-3.33),N=SunArc(54.9,A+.174,3.45);
+        K.Panel(Surface,U,W,N,M,Brass,SunArc(-1,A,0));
+        K.Panel(Surface,U,W,N,M,Enamel,SunArc(1,A,0));
+        if (I%3==0)
+            K.Pipe(M,N,.186,ArcLight,5,Surface,-1,false);
+    }
+}
+
+static void SunPylon(FKit& K,int32 Side)
+{
+    const V Z(0,0,1), Shoulder=SunCentre()+V(-4,Side*101,0);
+    const double H=Side<0?66:34;
+    const V Base(Shoulder.X,Shoulder.Y,0);
+    const FColor Clay=Paint(0xaa613c), Steel=Paint(0x404550), Ivory=Paint(0xfde5b7);
+    const FColor GlassBlue=Paint(0x236878), Lamp=Paint(0xffb255,1,.91);
+    Prism(K,Base-Z*11,18,16,H*.49+11,5.3,.68,Clay,Concrete);
+    Prism(K,Base+Z*(H*.46),13.1,11.8,H*.54,4.1,.68,Ivory,Concrete);
+    K.Solid(Base+Z*(H*.245-4),V(16.6,14.7,H*.245+7));
+    K.Solid(Base+Z*(H*.73),V(11.9,10.64,H*.27));
+    for (int32 J=0; J<3; ++J)
+    {
+        const double R=11.2-J*.64;
+        const V Floor=Base+Z*(H-8.3+4.1*J);
+        Prism(K,Floor,R,R*.88,3.68,3.3,.96,GlassBlue,Glass);
+        Prism(K,Floor+Z*3.68,R+.43,R*.88+.47,.52,3.45,1,Steel,Surface);
+        const V Strip=Floor+V(-R-.19,0,2.1);
+        K.Box(Strip,V(.29,11.51,.49),Lamp);
+    }
+    K.Solid(Base+Z*(H+1.85),V(10.3,9.1,2.32));
+    for (int32 D : {-1,1})
+    {
+        const V Foot=Base+V(D*14,Side*6,-4);
+        const V Peak=Base+V(D*8,Side*6,H+8.1);
+        K.Pipe(Foot,Peak,2.24,Steel,8,Concrete,1.05);
+        K.SpanSolid(Foot,Peak,1.89);
+        K.Pipe(Peak,Peak+Z*4.32,.18,Ivory,6);
+        K.Orb(Peak+Z*4.28,V(.48,.48,.52),Lamp,Surface,7,4);
+        for (int32 J=0; J<5; ++J)
+        {
+            const V Cable=Peak-Z*(J*1.72);
+            const double A=.17+.124*J;
+            const V End=SunCentre()+SunArc(69,Side<0?Tau*.5-A:A,D*5.3);
+            K.Pipe(Cable,End,.198,Steel,6);
+            K.SpanSolid(Cable,End,.23);
+            K.Pipe(End,End+(Cable-End)*.14,.568,Ivory,6,Surface,.34);
+        }
+        const V Hinge=SunCentre()+V(D*5.1,Side*65,9.4);
+        K.Pipe(Foot,Hinge,4.11,Steel,8,Concrete,2.64);
+        K.SpanSolid(Foot,Hinge,3.52);
+    }
+    // A projecting elevator with stacked slatted copper sunshades.
+    const V Lift=Base+V(-14.4,-Side*5,0);
+    const double Elevation=H*.65;
+    K.Box(Lift+Z*(Elevation*.5),V(5.4,6.7,Elevation),Steel);
+    K.Solid(Lift+Z*(Elevation*.5),V(2.71,3.36,Elevation*.5));
+    for (double Level=1.6; Level<Elevation; Level+=2.33)
+    {
+        const V Deck=Lift+V(-2.87,0,Level);
+        K.Box(Deck,V(.69,6.13,.37),Ivory);
+        K.Box(Deck+V(.049,0,.54),V(.26,5.61,.332),Lamp);
+    }
+    // Grounding struts and two insulated pipe runs into the scree.
+    for (int32 J=0; J<2; ++J)
+    {
+        const V A=Lift+V(-2,Side*(6+4*J),7.1);
+        const V B=A+V(-30,Side*6,0);
+        K.Pipe(A,B,1.62,Steel,10);
+        K.Pipe(B,B-Z*15,1.59,Steel,10);
+        K.SpanSolid(A,B,1.61);
+        K.SpanSolid(B,B-Z*15,1.6);
+        for (int32 I=0; I<8; ++I)
+        {
+            const V Start=A+(B-A)*(I*.119);
+            K.Pipe(Start,Start+(B-A)*.016,1.761,I%2?Clay:Ivory,9);
+        }
+    }
+}
+
+static void SunMill(FKit& K)
+{
+    const V C=SunCentre(),X(1,0,0);
+    const FColor Bronze=Paint(0xb76735),Porcelain=Paint(0xf5dfb4),Slate=Paint(0x293647);
+    const FColor Light=Paint(0xffbd66,1,.91),Arc=Paint(0x6bfdff,1,.89);
+    const double Start=-Tau*.071, Sweep=Tau*.642;
+    SunBand(K,C,60.09,67.18,-5.7,6.3,Start,Sweep,85,Slate);
+    SunBand(K,C,60.13,61.64,-8.13,7.88,Start,Sweep,85,Bronze);
+    SunBand(K,C,60.38,60.82,-8.26,-8.12,Start,Sweep,85,Light);
+    SunBand(K,C,67.06,68.12,-6.8,7.4,Start,Sweep,85,Porcelain);
+    SunBand(K,C,63.26,63.79,-7.53,-5.31,Start,Sweep,85,Slate);
+    // Segmented heat shield, slits between its tiles, then running lights.
+    for (int32 I=0; I<42; ++I)
+    {
+        const double A=Start+I*Sweep/42;
+        const FColor Shell=I%7==1?Bronze:I%7==0?Slate:Paint(0xf3deb3,.77+.22*std::cos(A*31));
+        SunBand(K,C,63.97,67.08,-7.1,-5.54,A,.089,2,Shell,Concrete);
+        SunBand(K,C,61.71,63.01,-7.03,-5.52,A+.041,.042,1,I%4?Bronze:Arc);
+        SunBand(K,C,60.93,62.76,6.13,8.35,A,.078,2,Shell);
+        if (I%3==1)
+        {
+            SunBand(K,C,65.41,69.16,-8.02,8.52,A+.019,.029,1,Slate);
+            SunBand(K,C,68.03,68.72,-8.23,-7.91,A+.021,.024,1,Light);
+        }
+        const V Joint=C+SunArc(64.13,A,-7.183);
+        K.Pipe(Joint,Joint-X*.44,.346,Bronze,6);
+    }
+    // A closed collision envelope at the blade tips stays invariant under roll.
+    for (int32 I=0; I<48; ++I)
+    {
+        const double A=Start+I*Sweep/48, B=Start+(I+1)*Sweep/48;
+        for (int32 Side : {-1,1})
+            K.SpanSolid(C+SunArc(62.23,A,Side*3.65),C+SunArc(62.23,B,Side*3.65),7.15);
+    }
+    for (int32 Side : {-1,1})
+    {
+        SunPylon(K,Side);
+        const V Bearing=C+V(0,Side*65.6,.7);
+        K.Pipe(Bearing-X*10,Bearing+X*11,8.32,Bronze,18);
+        K.Pipe(Bearing-X*11.54,Bearing-X*9.92,7.2,Slate,18);
+        K.Pipe(Bearing-X*11.91,Bearing-X*11.5,4.51,Arc,16);
+        K.Pipe(Bearing-X*12.33,Bearing-X*11.82,3.96,Slate,16);
+        K.SpanSolid(Bearing-X*5,Bearing+X*4,8.23);
+        for (int32 J=0; J<12; ++J)
+        {
+            const V Bolt=Bearing+SunArc(5.88,Tau*J/12,-11.44);
+            K.Pipe(Bolt,Bolt-X*.69,.394,Porcelain,6);
+        }
+    }
+}
+
+// Short wind vanes and louvred posts give a changing parallax reference at
+// bike height. Long silk tails follow a single prevailing crosswind.
+static void WindPost(FKit& K,V Root,int32 Side,int32 Id)
+{
+    const V Z(0,0,1);
+    const FColor Iron=Paint(0x3c4652), Bone=Paint(0xfde5b4);
+    const FColor Hue=Paint(Id%3?0xc34b22:0x148b97);
+    const FColor Lamp=Paint(0xffcf7a,1,.84);
+    const double H=Id%3?8.21:12.45;
+    const V Top=Root+V(-.96,Side*2.35,H);
+    K.Drum(Root,-1.56,1.48,.852,.63,Iron,7,Concrete);
+    K.Drum(Root,.87,1.28,.81,.76,Lamp,7);
+    K.Pipe(Root,Top,.31,Iron,6,Surface,.149);
+    K.Pipe(Top,Top+Z*.43,.21,Lamp,7);
+    K.SpanSolid(Root,Top,.34);
+    K.Solid(Root+Z*.45,V(.76,.76,1.1),true);
+    if (K.PhysicsOnly) return;
+    auto Tip=[&](double T)
+    {
+        return Top+V(7.21*T,1.52*std::sin(T*5.21+Id)*T,-.45-2.27*T+.61*std::sin(T*5.92));
+    };
+    for (int32 J=0; J<9; ++J)
+    {
+        const double U=J/9.,W=(J+1)/9.;
+        const V A=Tip(U),B=Tip(W);
+        const V C=B-Z*(3.74-3.54*W),D=A-Z*(3.74-3.54*U);
+        for (int32 Face : {-1,1})
+            K.Panel(Surface,A,B,C,D,J==1||J==6?Bone:Hue,V(0,Face,0));
+    }
+}
+
+// Small way stations made from braced ribs, curved cloth and water tanks.
+static void WindShelter(FKit& K,V Foot,int32 Side,int32 Id)
+{
+    const V Z(0,0,1),X(1,0,0),Y(0,Side,0);
+    const FColor Brass=Paint(0xb16a35),Frame=Paint(0x394659),Canvas=Paint(0xe4c38f);
+    const FColor Painted=Paint(Id%2?0xa73d25:0x1f6872),Lamp=Paint(0xffcb70,1,.73);
+    const V Plinth=Foot+Z*1.14;
+    K.Box(Plinth-Z*2.49,V(25.71,12.41,4.96),Brass,Concrete);
+    K.Box(Plinth-Z*.211,V(26.47,12.83,.423),Frame);
+    K.Solid(Plinth-Z*2.23,V(13.13,6.32,2.25));
+    for (int32 D : {-1,1})
+    {
+        const V Post=Plinth+X*(11.41*D);
+        K.Pipe(Post-Y*5.67,Post-Y*6.45+Z*7.61,.184,Frame,6);
+        K.Pipe(Post+Y*4,Post+Y*3+Z*11.54,.236,Brass,6);
+        K.SpanSolid(Post-Y*5.67,Post-Y*6.45+Z*7.61,.19);
+        K.SpanSolid(Post+Y*4,Post+Y*3+Z*11.54,.25);
+        const V Tank=Post+Y*3+X*(D*4.83);
+        K.Drum(Tank,-5,6.7,3.24,2.61,Canvas,12);
+        K.Orb(Tank+Z*6.76,V(2.61,2.61,1.38),Painted,Surface,10,5);
+        K.Drum(Tank,4.89,5.75,2.884,2.78,Frame,12);
+        K.Drum(Tank,5.05,5.26,2.908,2.891,Lamp,12);
+        K.Solid(Tank+Z*1.43,V(3.21,3.21,6.47),true);
+    }
+    K.Box(Plinth+Y*2.5+Z*2.87,V(20.37,5.11,5.67),Frame);
+    K.Solid(Plinth+Y*2.5+Z*2.87,V(10.21,2.59,2.89));
+    for (int32 J=0; J<10; ++J)
+    {
+        const V Panel=Plinth+X*(J*1.95-8.76)-Y*.14;
+        K.Box(Panel+Z*2.92,V(1.71,.32,3.77),Paint(0x236573),Glass);
+        K.Box(Panel+Z*4.24-Y*.19,V(1.26,.084,.524),Lamp);
+    }
+    auto Cloth=[&](double U,double W)
+    {
+        return Plinth+X*(U*11.64)+Y*(3.17-W*9.72)+Z*(10.82-3.32*W-3.1*W*(1-W)-1.96*(1-U*U));
+    };
+    for (int32 I=0; I<12; ++I)
+    {
+        const double U=I/6.-1,W=(I+1)/6.-1;
+        for (int32 J=0; J<5; ++J)
+        {
+            const V P=Cloth(U,J*.2),Q=Cloth(W,J*.2);
+            const V T=Cloth(W,(J+1)*.2),S=Cloth(U,(J+1)*.2);
+            for (int32 D : {-1,1})
+                K.Panel(Surface,P,Q,T,S,I%3?Canvas:Painted,Z*D);
+        }
+        const V Base=Cloth(U,1);
+        K.Pipe(Base,Cloth(W,1),.115,Brass,5);
+        if (I%2==0) K.Orb(Base-Z*.37,V(.225,.225,.38),Lamp,Surface,6,3);
+        K.SpanSolid(Base,Cloth(U,0),.78);
+    }
+}
+
+static void SunPass(FKit& K)
+{
+    const V C=SunCentre();
+    if (Owns(K,C.X,C.Y)) SunMill(K);
+    if (std::abs(K.Origin.Y)>Span || K.Origin.X<0 || K.Origin.X>2*Span) return;
+    const V Z(0,0,1);
+    const FColor Iron=Paint(0x4b4441),Ceramic=Paint(0xebd2ac);
+    const FColor Beacon=Paint(0xffb757,1,.78);
+    for (int32 Side : {-1,1})
+    {
+        // A staggered low strip each side of the firm, darker ribbon of sand.
+        // Flush inlays are deliberately rideable. Raised posts start beyond it.
+        for (int32 I=0; I<60; ++I)
+        {
+            const double X=39.1+I*13.21, Y=Channel(X)+Side*13.9;
+            if (!Owns(K,X,Y) || K.PhysicsOnly) continue;
+            const V P(X,Y,Ground(Caldera,X,Y));
+            K.Box(P-Z*.147,V(2.84,.93,.482),Iron,Concrete,-.197396);
+            K.Box(P+Z*.095,V(2.57,.72,.097),I%4?Ceramic:Beacon,Surface,-.197396);
+        }
+        constexpr double Marks[]={52,86,127,185,235,336,385,441,509,563,659,764};
+        int32 Index=0;
+        for (double X:Marks)
+        {
+            ++Index;
+            double Y=Channel(X)+Side*(Index%3?21.41:26.15);
+            if (Side>0 && X<125) Y=X*.030556+23.55;
+            if (ReturnGap(X,Y)<18 || !Owns(K,X,Y)) continue;
+            const V P(X,Y,Ground(Caldera,X,Y));
+            WindPost(K,P,Side,Index);
+        }
+        constexpr double Stops[]={87,128,169,361};
+        for (int32 I=0; I<4; ++I)
+        {
+            const double X=Stops[I]+(Side>0?13:0);
+            const double Y=Side<0?Channel(X)-48+I*2:X*.030556+41.61+I*2.49;
+            if (Owns(K,X,Y)) WindShelter(K,V(X,Y,Ground(Caldera,X,Y)),Side,I);
+        }
+    }
+}
+
+// Fine dust lifting off the flats. One additive mesh, no per-frame particles
+// or collision, with feathered horizontal and vertical attenuation.
+static void Drift(FKit& K)
+{
+    FSection& S=K.Sections[Veil];
+    FSeed Random{971u};
+    const V N(-1,0,0),Right(0,1,0);
+    for (int32 I=0; I<16; ++I)
+    {
+        const double X=Random.Range(64,451);
+        const double Y=Channel(X)+Random.Range(-38,48);
+        const double Width=Random.Range(17,44),H=Random.Range(1.64,6.23);
+        const V P(X,Y,Ground(Caldera,X,Y));
+        for (int32 Row=0; Row<=4; ++Row)
+        {
+            const double T=Row/4.;
+            for (int32 J=0; J<=9; ++J)
+            {
+                const double U=J/4.5-1;
+                const V D=P+V(0,U*Width+T*2.22,T*H-.467+std::sin(U*5.97+X)*.53);
+                const double A=.037*Sq(1-U*U)*std::sin(T*Tau*.5);
+                const int32 Vtx=S.Vertex(D,N,Right,U,T,Paint(0xffb778,1,A));
+                if (J && Row) S.Pair(Vtx-11,Vtx-10,Vtx,Vtx-1);
+            }
+        }
+    }
+}
+
 struct FTile
 {
     int32 X, Y;
@@ -1884,7 +2214,11 @@ static void Generate(FKit& K, int32 Biome, int32 X, int32 Y)
     Terrain(K,Biome);
     if (Biome==Meridian) City(K,R);
     else if (Biome==Pelagos) Reef(K,R);
-    else Dunes(K,Biome,R);
+    else
+    {
+        Dunes(K,Biome,R);
+        if (Biome==Caldera) SunPass(K);
+    }
 }
 }
 
@@ -1898,6 +2232,8 @@ struct FApogeeWorldState
     TArray<USceneComponent*> Fixed, Rotors, Traffic;
     USkyLightComponent* Sky=nullptr;
     USceneComponent* Transit=nullptr;
+    USceneComponent* SolarRace=nullptr;
+    USceneComponent* Spindrift=nullptr;
     double TrainY=0;
     UProceduralMeshComponent* Vista=nullptr;
     UProceduralMeshComponent* Stars=nullptr;
@@ -1971,10 +2307,10 @@ struct FApogeeWorldState
         }
 
         auto* Sun=Install<UDirectionalLightComponent>(World);
-        Sun->SetRelativeRotation(FRotator(Wet?-62:Red?-19:CitySky?-10:-18,CitySky?174:-161,0));
-        Sun->SetIntensity(Wet?3.7f:Red?5.8f:CitySky?8.7f:6.15f);
+        Sun->SetRelativeRotation(FRotator(Wet?-62:Red?-19:CitySky?-10:-10.7,CitySky?174:Biome==Caldera?-168:-161,0));
+        Sun->SetIntensity(Wet?3.7f:Red?5.8f:CitySky?8.7f:8.83f);
         Sun->SetLightColor(Wet?FLinearColor(.29f,.92f,1):Red?FLinearColor(1,.77f,.58f):
-            CitySky?FLinearColor(1,.656f,.415f):FLinearColor(1,.894f,.733f));
+            CitySky?FLinearColor(1,.656f,.415f):FLinearColor(1,.756f,.494f));
         Sun->SetAtmosphereSunLight(!Wet);
         Sun->SetLightSourceAngle(Red?.41f:Wet?4.1f:1.55f);
         Sun->SetCastShadows(true);
@@ -1983,14 +2319,14 @@ struct FApogeeWorldState
 
         auto* Fill=Install<UDirectionalLightComponent>(World);
         Fill->SetRelativeRotation(FRotator(-44,21,0));
-        Fill->SetIntensity(Wet?.81f:Red?.49f:CitySky?1.27f:.79f);
+        Fill->SetIntensity(Wet?.81f:Red?.49f:CitySky?1.27f:1.56f);
         Fill->SetLightColor(Wet?FLinearColor(.11f,.58f,1):Red?FLinearColor(.88f,.56f,.44f):FLinearColor(.46f,.65f,1));
         Fill->SetAtmosphereSunLight(false);
         Fill->SetCastShadows(false);
         Fill->RegisterComponent();
 
         auto* Mist=Install<UExponentialHeightFogComponent>(World);
-        Mist->SetFogDensity(Wet?.046f:Red?.0045f:CitySky?.015f:.013f);
+        Mist->SetFogDensity(Wet?.046f:Red?.0045f:CitySky?.015f:.0101f);
         Mist->SetFogHeightFalloff(Wet?.052f:.125f);
         Mist->SetFogInscatteringColor(Wet?FLinearColor(.011f,.198f,.252f):Red?FLinearColor(.48f,.157f,.073f):
             CitySky?FLinearColor(.175f,.122f,.197f):FLinearColor(.49f,.331f,.255f));
@@ -2105,6 +2441,18 @@ void AApogeeWorld::Build(int32 Biome)
         State.Transit=Upload(this,Train,TerrainMaterials);
         State.Fixed.Add(State.Transit);
     }
+    if (Biome==Caldera)
+    {
+        FKit Race(V(0,0,0));
+        SunRace(Race);
+        State.SolarRace=Upload(this,Race,TerrainMaterials);
+        State.SolarRace->SetRelativeLocation(SunCentre()*Unit);
+        State.Fixed.Add(State.SolarRace);
+        FKit Airborne(V(0,0,0));
+        Drift(Airborne);
+        State.Spindrift=Upload(this,Airborne,TerrainMaterials,false);
+        State.Fixed.Add(State.Spindrift);
+    }
     if (Biome==Mars)
     {
         FKit Firmament(V(0,0,0));
@@ -2176,6 +2524,12 @@ void AApogeeWorld::Stream(FVector Location,float Seconds)
         State.TrainY=Channel(118)+88.*std::sin((Seconds-3.)*.244);
         State.Transit->SetRelativeLocation(V(118,State.TrainY,25.25)*Unit);
     }
+    if (State.SolarRace)
+    {
+        State.SolarRace->SetRelativeRotation(FRotator(0,0,Seconds*5.31));
+        const V Wind(0,7.36*std::sin(Seconds*.337),.58*std::sin(Seconds*.611));
+        State.Spindrift->SetRelativeLocation(Wind*Unit);
+    }
     if (State.Stars) State.Stars->SetRelativeLocation(P*Unit);
     if (!State.Vista || X!=State.VistaX || Y!=State.VistaY)
     {
@@ -2229,8 +2583,15 @@ void AApogeeWorld::Stream(FVector Location,float Seconds)
         const double Run=(Wet?102:218)+I*1045.7135+D*Seconds*Speed;
         const double U=Run-std::floor((Run-P.X+846)/1692)*1692;
         const double Sway=std::sin(Seconds*.31+I*2.13);
-        const double Lane=Channel(U)+D*(Wet?17+LaneId*7:21+LaneId*6)+Sway*(Wet?7:3);
-        const double Z=(Wet?17:31)+LaneId*(Wet?11:12)+Sway*(Wet?4:2);
+        double Lane=Channel(U)+D*(Wet?17+LaneId*7:21+LaneId*6)+Sway*(Wet?7:3);
+        double Z=(Wet?17:31)+LaneId*(Wet?11:12)+Sway*(Wet?4:2);
+        if (State.Biome==Caldera)
+        {
+            // Fly through the collector aperture with room for both lanes.
+            const double Approach=1-Ramp(31,202,std::abs(U-SunCentre().X));
+            Lane=Mix(Lane,SunCentre().Y+D*14+Sway*2,Approach);
+            Z=Mix(Z,23+LaneId*8+Sway*2,Approach);
+        }
         const double Yaw=std::atan2(Channel(U+10)-Channel(U-10),20.0)*360/Tau+(D>0?0:180);
         State.Traffic[I]->SetRelativeLocationAndRotation(V(U,Lane,Z)*Unit,FRotator(Sway*1.7,Yaw,Sway*4));
     }

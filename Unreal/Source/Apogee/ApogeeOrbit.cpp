@@ -4,7 +4,9 @@
 #include "Components/DirectionalLightComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SceneComponent.h"
+#include "Engine/Texture.h"
 #include "Engine/Texture2D.h"
+#include "TextureResource.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "ProceduralMeshComponent.h"
@@ -1011,141 +1013,440 @@ void FApogeeOrbitBuilder::Roadster()
     if(Haze) Upload(Glass,Haze,World.Vehicle.Get(),false);
 }
 
-void FApogeeOrbitBuilder::Citadel()
+namespace ApogeeOrbitDetail
 {
-    using namespace ApogeeOrbitDetail;
-    // Helix Citadel consists of a continuous inner shell, two offset apron
-    // tracks and an outer ring with three long illuminated lattice spires.
-    const V Centre=World.Places[3]+X*55000.;
-    World.Rotunda=Pivot(Centre);
-    USceneComponent* Parent=World.Rotunda.Get();
-    FBatch Core,Blocks,Rings,Light,RimLight;
-    const C Slate=Paint(0x263344),Ocean=Paint(0x394961),Clay=Paint(0x8c5841);
-    const C Cyan=Paint(0x9fe0fa,.38f),Amber=Paint(0xffbb60,.43f);
-    FRandomStream RNG(170703);
-    constexpr double Radius=44000.;
-    Core.Ball(O,V(Radius-650.),Slate,112,64);
-    // Stagger the plate seams and use fewer plates near the poles. The gaps
-    // between segments expose the continuous armour below, including in shadow.
-    for(double S : {-1.,1.})
+// Helix is a pair of pressurised hemispheres separated by a recessed transit
+// channel. Keep the docking point outside the near limb. All lengths are cm.
+constexpr double HullRadius=49300.;
+constexpr double TrenchHalf=717.;
+constexpr double TrenchFloor=HullRadius-1220.;
+constexpr double EyeRadius=13800.;
+constexpr double EyeFloor=40780.;
+constexpr double EyeRise=6570.;
+static V HelixCentre(V Dock) { return Dock+X*59800.; }
+static V EyeAxis() { return V(-.864,-.207,.462).GetSafeNormal(); }
+static double EyeHeight(double Q) { return EyeFloor+EyeRise*Q*Q/(EyeRadius*EyeRadius); }
+
+// The camera-side face receives reflected daylight from the limb. Bake a
+// broad gradient into the paint so it does not brighten the rest of space.
+static C HelixTone(C Colour,V N)
+{
+    const V Key=V(-.52,.62,.68).GetSafeNormal();
+    const double L=FMath::Clamp((Dot(Key,N)+.21)*.97,0.,1.);
+    const double Amount=.113+1.12*L*L*(3.-2.*L);
+    return Value(Colour,Amount);
+}
+
+// Suppress the pressure hull under the observatory instead of drawing a
+// shallow decal over the globe. The lip covers this surface transition.
+static V HelixSkin(V N,double Radius)
+{
+    const V Axis=EyeAxis();
+    const double Along=Dot(N,Axis);
+    if (Along>.924)
     {
-        for(int32 Row=0;Row<17;++Row)
+        const V V0=N*Radius;
+        const double Q=(V0-Axis*(Radius*Along)).Size();
+        if (Q<EyeRadius+960.)
         {
-            const double Phi0=.051+Row*.084;
-            const double Phi1=Phi0+.081;
-            const double Phi=(Phi0+Phi1)*.5;
-            const int32 Count=FMath::Max(12,FMath::RoundToInt(FMath::Cos(Phi)*89.));
-            const double Span=Circle/Count,Start=RNG.FRand()*Span;
-            for(int32 Col=0;Col<Count;++Col)
+            const double Height=EyeHeight(FMath::Min(Q,EyeRadius))-570.;
+            return V0+Axis*(Height-Radius*Along);
+        }
+    }
+    return N*Radius;
+}
+
+static void HelixPlates(FBatch& Shell,FBatch& Utility,FBatch& Lights)
+{
+    const V Eye=EyeAxis();
+    const C Midnight=Paint(0x263244), Ice=Paint(0xc9e7ff,.423f),Gold=Paint(0xffcf97,.34f);
+    FRandomStream Random(705039);
+    const double Seam=FMath::Asin(TrenchHalf/HullRadius);
+    // A continuous foundation is visible through recessed service alleys.
+    for (double Sign : {-1.,1.})
+    {
+        constexpr int32 N=186;
+        for (int32 J=0;J<=43;++J)
+        {
+            const double Lat=Sign*(Seam+(Quarter-Seam)*J/43.);
+            for (int32 I=0;I<=N;++I)
             {
-                const double T=Col*Span+Start;
-                const V D=Globe(T,S*Phi);
-                const V A=Globe(T-Span*.482,Phi0*S), B=Globe(T+Span*.482,Phi0*S);
-                const V E=Globe(T-Span*.482,Phi1*S), F=Globe(T+Span*.482,Phi1*S);
-                const V U=Plane(-Y,X,T), W=Cross(U,D);
-                const double R=Radius+RNG.FRand()*280.;
-                const double Width=FMath::Cos(Phi)*Span*R*.5;
-                const double Depth=R-43200.;
-                const C Colour=Mix(Ocean,Nickel,FMath::Pow(double(RNG.FRand()),2.)*.67);
-                Blocks.Face(A*R,B*R,F*R,E*R,D,Colour);
-                Blocks.Face(A*R,B*R,B*(R-Depth),A*(R-Depth),-W*S,Slate);
-                Blocks.Face(E*R,F*R,F*(R-Depth),E*(R-Depth),W*S,Slate);
-                Blocks.Face(A*R,E*R,E*(R-Depth),A*(R-Depth),U,Iron);
-                Blocks.Face(B*R,F*R,F*(R-Depth),B*(R-Depth),-U,Iron);
-                const V Base=D*(R+42.);
-                if(Col%5==1)
+                const V D=Globe(Circle*I/N,Lat);
+                const int32 T=Shell.Point(HelixSkin(D,HullRadius-108.),D,
+                    HelixTone(Midnight,D),UV(I*.094,J*.067));
+                if (J && I) Shell.Cell(T-N-2,T-N-1,T,T-1,D);
+            }
+        }
+
+        // Stagger districts at three scales. Changes in panel aspect, alloy
+        // and row height create the larger markings visible from Earth orbit.
+        double Start=Seam;
+        for (int32 Row=0;Start<Quarter-.042;++Row)
+        {
+            const double Height=FMath::Min(Quarter-.039-Start,
+                Row%9==2?.017:Row%9==6?.058:.028+.025*Random.FRand());
+            const double Gap=FMath::Min(Height*.24,Row%8==4?.0037:.00088);
+            const double Centre=Start+Height*.5;
+            const double Scale=FMath::Cos(Centre);
+            const int32 Count=FMath::Max(12,FMath::RoundToInt(Scale*(Row%6==2?88.:119.+Random.FRand()*31.)));
+            const double Step=Circle/Count;
+            const double Offset=Step*Random.FRand();
+            const double Level=(Row%9==2?.58:Row%8==5?.74:.96+.093*Random.FRand());
+            const double Lo=Sign*(Start+Gap*.5),Hi=Sign*(Start+Height-Gap*.5);
+            for (int32 Col=0;Col<Count;++Col)
+            {
+                const double Angle=Col*Step+Offset;
+                const V D=Globe(Angle,Centre*Sign);
+                const V U=Plane(Y,-X,Angle),W=Cross(D,U);
+                const double Pitch=Step*(Col%13==3?.454:.487);
+                const double Depth=HullRadius+Random.FRand()*88.;
+                const double DU=Depth*Pitch*Scale, DW=Depth*Height*.5;
+                const int32 Ward=(Col/5+Row/4*3)%11;
+                const double Hue=Random.FRand();
+                const C Alloy=Mix(Paint(0xa6afb8),Paint(0xfefdfa),.24+.74*Hue);
+                const double Relief=Ward==1?.69:Ward==6?1.13:1.;
+                const C Tile=Value(Alloy,Level*Relief*(Col%9==3?.68:1.));
+                const double A=Random.FRand(),B=Random.FRand();
+                const auto Corner=[&](double Side,double Latitude,double Vertical)
                 {
-                    Blocks.Solid(Base,U*(Width*.82),W*480.,D*184.,Col%4?Iron:Clay);
-                    Light.Panel(Base+D*185.,U*(Width*.65),W*176.,D,Black);
-                    Light.Panel(Base+D*191.,U*(Width*.59),W*26.,D,Row%3?Amber:Cold);
+                    const V N0=Globe(Angle+Side*Pitch,Latitude);
+                    return Shell.Point(HelixSkin(N0,Depth),N0,HelixTone(Tile,N0),
+                        UV(A+DU*(Side+1.)/14900.,B+DW*Vertical/7450.));
+                };
+                const int32 K=Corner(-1,Lo,0);
+                Corner(1,Lo,0); Corner(1,Hi,1); Corner(-1,Hi,1);
+                Shell.Cell(K,K+1,K+2,K+3,D);
+                if (Dot(Eye,D)>.937) continue;
+                const V P=D*(Depth+12.);
+                // Secondary radiator bays, long slots and raised service rafts.
+                const int32 Style=Random.RandRange(0,10);
+                const C Dark=HelixTone(Paint(0x48515d),D),Silver=HelixTone(Paint(0xbcc6cf),D);
+                if (Style==1 || Style==3)
+                {
+                    const V Pad=P+W*(.18*DW);
+                    Utility.Solid(Pad,U*(DU*.66),W*(DW*.49),D*52.,Dark);
+                    Utility.Panel(Pad+D*56.,U*(DU*.57),W*(DW*.38),D,Silver);
+                    for (int32 J=-1;J<=1;++J)
+                        Utility.Panel(Pad+D*60.+U*(J*DU*.31),U*(DU*.096),W*(DW*.31),D,Dark);
                 }
-                else if (Col%3==0)
+                else if (Style%3==0)
                 {
-                    for(int32 I=-1;I<=1;++I)
-                        Blocks.Panel(Base+W*(I*444.),U*(Width*.72),W*132.,D,Slate);
-                    Light.Panel(Base+W*1050.,U*(Width*.64),W*41.,D,Cyan);
+                    Utility.Panel(P+W*(DW*.51),U*(DU*.91),W*(DW*.108),D,Dark);
+                    if (Style==9) Utility.Panel(P-W*(DW*.33),U*(DU*.67),W*(DW*.09),D,Dark);
                 }
-                else if(Col%7==3)
-                    Blocks.Solid(Base,U*(Width*.53),W*1320.,D*172.,Nickel);
-                if(RNG.FRand()<.58f)
+                if (Random.FRand()>.48f)
                 {
-                    const double Offset=RNG.FRand()>.5f?1.:-1.;
-                    for(int32 I=0;I<5;++I)
+                    const int32 Windows=Random.RandRange(2,7);
+                    const V Strip=P-W*(DW*.73)+D*11.;
+                    for (int32 I=0;I<Windows;++I)
                     {
-                        if(RNG.FRand()<.29f) continue;
-                        const V P=Base+W*(Offset*1260.)+U*((I-2)*Width*.31)+D*14.;
-                        Light.Panel(P,U*(Width*.095),W*(18.+RNG.FRand()*24.),D,I%4?Cyan:Amber);
+                        if (Random.FRand()<.24f) continue;
+                        const V Lamp=Strip+U*((I+.5-Windows*.5)*DU*1.65/Windows);
+                        Lights.Panel(Lamp,U*(DU*.39/Windows),W*(8.+17.*Random.FRand()),D,
+                                     (Col+Row)%8?Ice:Gold);
                     }
                 }
             }
+            Start+=Height;
         }
-        const V Top=Z*S;
-        Core.Tube(Top*42600.,Top*44220.,6920.,4650.,Iron,48);
-        Core.Band(Top*44220.,Top,4020.,4890.,390.,Nickel,64);
-        Light.Torus(Top*44340.,Top,3710.,85.,Cold,52,6);
-        Core.Tube(Top*44200.,Top*45500.,1930.,440.,Ocean,32);
-        Core.Band(Top*1830.,Z,43170.,44570.,469.,Iron,144);
-        Core.Band(Top*1440.,Z,43020.,43820.,156.,Clay,144);
-        Light.Torus(Top*950.,Z,43790.,32.,Amber,152,5);
+        const V Pole=Z*Sign;
+        Utility.Tube(Pole*(HullRadius-215.),Pole*(HullRadius+58.),2720.,2100.,Nickel,48);
+        Utility.Band(Pole*(HullRadius+76.),Pole,1450.,1920.,68.,Iron,64);
+        Lights.Band(Pole*(HullRadius+87.),Pole,996.,1086.,0.,Ice,60);
     }
-    Block(Centre,Centre,44560.);
-    // The lit equatorial transit trench is visible through the gaps between
-    // gantries. The inner and outer bearings remain mechanically distinct.
-    Rings.Band(O,Z,42900.,43750.,1510.,Black,144);
-    for(int32 J=0;J<144;++J)
+}
+
+static void HelixChannel(FBatch& Structure,FBatch& Lights)
+{
+    const C Graphite=Paint(0x161f2c),Chrome=Paint(0x9ba7b6),Copper=Paint(0x856353);
+    const C Ice=Paint(0xbeeaff,.69f), Lamp=Paint(0xffbd76,.61f);
+    Structure.Tube(-Z*(TrenchHalf+29.),Z*(TrenchHalf+29.),TrenchFloor,TrenchFloor,Graphite,220,false);
+    for (double Sign : {-1.,1.})
     {
-        const double T=J*Circle/144.;
-        const V D=Plane(X,Y,T), U=Cross(Z,D);
-        Rings.Solid(D*43840.,U*108.,D*207.,Z*1590.,Iron);
-        RimLight.Panel(D*43840.+U*934.,U*681.,Z*82.,D,J%13?Cyan:Amber);
-        if(J%6==0)
+        Structure.Band(Z*(Sign*(TrenchHalf+28.)),Z,TrenchFloor-80.,HullRadius+22.,148.,Basalt,216);
+        Structure.Band(Z*(Sign*(TrenchHalf+94.)),Z,HullRadius-94.,HullRadius+94.,86.,Chrome,216);
+        Structure.Band(Z*(Sign*504.),Z,TrenchFloor-51.,TrenchFloor+214.,115.,Iron,216);
+    }
+    FRandomStream Random(6397);
+    for (int32 I=0;I<192;++I)
+    {
+        const double A=Circle*I/192.;
+        const V D=Plane(X,Y,A),U=Cross(Z,D);
+        const V P=D*TrenchFloor;
+        const bool Berth=I%16==0;
+        if (Berth)
         {
-            Rings.Solid(D*46220.,D*2210.,U*360.,Z*260.,Basalt);
-            Rings.Solid(D*45720.,D*1600.,U*216.,Z*349.,Clay);
-            Rings.Solid(D*47930.,D*420.,U*1080.,Z*848.,Iron);
-            RimLight.Solid(D*48360.,D*65.,U*633.,Z*113.,J%12?Amber:Cold);
+            Structure.Solid(P+D*214.,U*781.,Z*541.,D*238.,HelixTone(Chrome,D));
+            Structure.Panel(P+D*455.,U*664.,Z*329.,D,Black);
+            Structure.Panel(P+D*458.,U*593.,Z*258.,D,Window);
+            for (int32 Side : {-1,1})
+            {
+                Lights.Panel(P+D*462.+Z*(Side*283.),U*643.,Z*26.,D,Ice);
+                Lights.Panel(P+D*463.+U*(Side*611.),U*21.,Z*268.,D,Lamp);
+            }
         }
-    }
-    for(double S : {-1.,1.})
-    {
-        Rings.Band(Z*(S*677.),Z,47010.,48250.,620.,Slate,156);
-        for(int32 K=0;K<24;++K)
+        else
         {
-            const double T=(K+.13)*Circle/24.;
-            Rings.Band(Z*(S*845.),Z,47300.,48510.,490.,K%4?Nickel:Clay,8,T,.196);
-            RimLight.Band(Z*(S*970.),Z,48560.,48630.,145.,K%3?Cyan:Amber,8,T,.182);
+            Structure.Solid(P+D*104.-U*681.,U*49.,Z*612.,D*133.,I%3?Iron:Copper);
+            for (int32 J=-1;J<=1;++J)
+            {
+                const V Floor=P+Z*(J*289.)+D*38.;
+                Structure.Panel(Floor,U*564.,Z*99.,D,I%5?Graphite:Basalt);
+                for (int32 K=-2;K<=2;++K)
+                {
+                    if (Random.FRand()<.27f) continue;
+                    Lights.Panel(Floor+U*(K*216.)+D*26.,U*70.,Z*30.,D,I%4?Ice:Lamp);
+                }
+            }
         }
+        if (I%4==0)
+            for (double Sign : {-1.,1.})
+                Structure.Band(Z*(Sign*849.),Z,HullRadius-38.,HullRadius+139.,286.,
+                               I%3?Iron:Chrome,4,A,.079);
     }
-    for(int32 J=0;J<72;++J)
+}
+
+// A true dished solar observatory. Sections run down the inverse paraboloid,
+// from the projecting retaining lip to the instrument deck at its floor.
+static void HelixEye(FBatch& Reflector,FBatch& Structure,FBatch& Lights)
+{
+    const V Axis=EyeAxis();
+    V East,North;
+    Frame(Axis,East,North);
+    constexpr int32 Rings=19,Segments=128;
+    const C IvoryMetal=Paint(0xdce1df),Shade=Paint(0x687586);
+    const C Copper=Paint(0xa87251), Ice=Paint(0x95d1ea,.47f);
+    FRandomStream Random(41761);
+    for (int32 J=0;J<Rings;++J)
     {
-        const V A=Plane(X,Y,J*Circle/72.),B=Plane(X,Y,(J+1)*Circle/72.);
-        Block(Centre+A*47790.,Centre+B*47790.,1190.);
-        if(J%3==0) Block(Centre+A*43900.,Centre+A*47900.,466.);
-    }
-    for(int32 I=0;I<3;++I)
-    {
-        const double T=I*Circle/3.+.52;
-        const V D=Plane(X,Y,T),U=Cross(Z,D);
-        const V Hub=D*47910.;
-        for(double S : {-1.,1.})
+        const double Inner=1460.+(EyeRadius-1460.)*J/Rings;
+        const double Outer=1460.+(EyeRadius-1460.)*(J+1)/Rings;
+        for (int32 I=0;I<Segments;++I)
         {
-            const V End=Hub+Z*(S*11600.);
-            Lattice(Rings,Hub,End,1190.,870.,8,86.,Iron);
-            Rings.Tube(End,End+Z*(S*1700.),462.,105.,Brass,9);
-            Rings.Solid(Hub+Z*(S*3880.),U*970.,D*693.,Z*1840.,Ocean);
-            RimLight.Solid(Hub+Z*(S*3870.)+D*718.,U*120.,D*63.,Z*1300.,Cold);
-            RimLight.Ball(End+Z*(S*1740.),V(130),Warm,12,6);
+            const C Metal=Mix(Shade,IvoryMetal,.22+.38*Random.FRand());
+            const double Highlight=J==3||J==13||J==17?.49:J==6||J==16?1.13:.91;
+            auto Place=[&](double Radius,int32 K)
+            {
+                const double Angle=K*Circle/Segments;
+                const V D=Plane(East,North,Angle);
+                const V P=Axis*EyeHeight(Radius)+D*Radius;
+                const V N=(Axis-D*(2.*EyeRise*Radius/(EyeRadius*EyeRadius))).GetSafeNormal();
+                const C Colour=HelixTone(Value(Metal,Highlight),N);
+                return Reflector.Point(P,N,Colour,UV(Radius*FMath::Cos(Angle)/17800.,
+                                                       Radius*FMath::Sin(Angle)/17800.));
+            };
+            const int32 T=Place(Inner,I);
+            Place(Outer,I);Place(Outer,I+1);Place(Inner,I+1);
+            Reflector.Cell(T,T+1,T+2,T+3,Axis);
         }
-        Block(Centre+Hub-Z*13100.,Centre+Hub+Z*13100.,796.);
     }
-    // Only the tessellated pressure hull rotates. Fixed berths and spires
-    // stay registered with the narrow physical collision volumes.
-    Upload(Core,Finish(Coating,.61f,.48f,.029f),Parent);
-    Upload(Blocks,Finish(Coating,.51f,.54f,.042f),Parent);
-    USceneComponent* Moorings=Pivot(Centre);
-    Upload(Rings,Surface,Moorings);
-    Upload(RimLight,Surface,Moorings,false);
-    Upload(Light,Surface,Parent,false);
+    // A continuous strip follows the globe behind the circular rim. This
+    // covers the otherwise jagged cut through the rectangular outer tiles.
+    for (int32 I=0;I<=Segments;++I)
+    {
+        const double A=Circle*I/Segments;
+        const V Ray=Plane(East,North,A);
+        for (double Q : {14500.,15700.,17000.,18400.})
+        {
+            constexpr double Bed=HullRadius-69.;
+            const V P=Axis*FMath::Sqrt(Bed*Bed-Q*Q)+Ray*Q;
+            const V N=P.GetSafeNormal();
+            const C Tint=HelixTone(Paint(0x9ca5b0),N);
+            const int32 T=Reflector.Point(P,N,Tint,UV(Q/14900.,I/19.));
+            if (I && Q>14500.) Reflector.Cell(T-5,T-4,T,T-1,N);
+        }
+    }
+    const V Lip=Axis*(EyeFloor+EyeRise);
+    Structure.Band(Lip-Axis*371.,Axis,13531.,14986.,901.,Basalt,128);
+    Structure.Band(Lip+Axis*64.,Axis,13540.,13903.,214.,Porcelain,128);
+    Structure.Band(Lip+Axis*91.,Axis,14471.,14811.,213.,Nickel,128);
+    Structure.Torus(Lip+Axis*154.,Axis,14718.,86.,IvoryMetal,128,6);
+    for (int32 I=0;I<48;++I)
+    {
+        const double A=Circle*I/48.;
+        const V Ray=Plane(East,North,A);
+        Structure.Band(Lip+Axis*178.,Axis,13961.,14463.,187.,I%3?Nickel:Copper,3,A,.106);
+        if (I%4==0)
+            Lights.Band(Lip+Axis*285.,Axis,14071.,14148.,0.,Ice,3,A+.014,.065);
+        for (int32 J=0;J<6;++J)
+        {
+            const double R0=1900.+J*1910.,R1=R0+1904.;
+            const V P=Ray*R0+Axis*(EyeHeight(R0)+34.);
+            const V Q=Ray*R1+Axis*(EyeHeight(R1)+34.);
+            Structure.Rod(P,Q,I%4?19.:49.,I%4?Iron:Nickel,5);
+        }
+    }
+    for (double Q : {2650.,5930.,10434.,12450.})
+    {
+        const V Deck=Axis*(EyeHeight(Q)+63.);
+        Structure.Torus(Deck,Axis,Q,77.,Iron,88,5);
+        Structure.Torus(Deck+Axis*46.,Axis,Q+41.,43.,Nickel,88,5);
+    }
+    Structure.Tube(Axis*(EyeFloor-46.),Axis*(EyeFloor+315.),1913.,1750.,Basalt,56);
+    Structure.Band(Axis*(EyeFloor+339.),Axis,1367.,1721.,112.,Iron,56);
+    Lights.Band(Axis*(EyeFloor+418.),Axis,1407.,1451.,0.,Ice,56);
+}
+
+// Only the recessed iris rotates. Keep the silhouette, trench and all port
+// coordinates stationary so the server and every client see the same surface.
+static void HelixIris(FBatch& Mechanism,FBatch& Indicator)
+{
+    const C Teal=Paint(0x6abed2,.69f);
+    for (int32 I=0;I<15;++I)
+    {
+        const double A=I*Circle/15.;
+        const V B=Plane(Y,Z,A), D=Plane(Y,Z,A+.354);
+        const V P=Plane(Y,Z,A+.63),Q=Plane(Y,Z,A+.996);
+        Mechanism.Face(B*1354.,D*1354.,Q*421.+X*175.,P*421.+X*175.,X,I%3?Iron:Nickel);
+        Indicator.Panel(B*1173.+X*42.,B*97.,Cross(X,B)*24.,X,Teal);
+    }
+    Mechanism.Tube(X*52.,X*202.,442.,379.,Black,40);
+    Indicator.Band(X*215.,X,184.,298.,0.,Teal,40);
+}
+
+static bool HelixContact(V Local,double Radius)
+{
+    const double Range=Local.Size();
+    if (Range>HullRadius+632.+Radius) return false;
+    const double Height=FMath::Abs(Local.Z);
+    if (Height<TrenchHalf-52.-Radius)
+    {
+        const double Angle=FMath::Atan2(Local.Y,Local.X);
+        const double Pitch=Circle/12.;
+        const double ToBerth=FMath::Abs(Angle-Pitch*FMath::RoundToInt(Angle/Pitch));
+        const double Rail=ToBerth*TrenchFloor<790.+Radius?462.:219.;
+        return Local.Size2D()<=TrenchFloor+Rail+Radius;
+    }
+    const V Axis=EyeAxis();
+    const double Axial=Dot(Local,Axis);
+    if (Axial>0.)
+    {
+        const double Q=(Local-Axis*Axial).Size();
+        if (Q<13531.-Radius)
+        {
+            const double Slope=2.*EyeRise*Q/(EyeRadius*EyeRadius);
+            const double Instrument=Q<1890.+Radius?590.:0.;
+            const double Depth=FMath::Max(EyeHeight(Q)+92.,EyeFloor+Instrument);
+            return Axial<=Depth+Radius*FMath::Sqrt(1.+Slope*Slope);
+        }
+        if (Q<14986.+Radius) return Axial<=EyeFloor+EyeRise+265.+Radius;
+    }
+    return Range<=HullRadius+146.+Radius;
+}
+
+// One generated alloy atlas shared by every district. Short nested runs of
+// edge-lit panels, ribs, vents and patch repairs read at progressively lower
+// altitude. A complete mip pyramid keeps the seams stable during a flyby.
+static UTexture2D* HullAtlas()
+{
+    static TWeakObjectPtr<UTexture2D> Cache;
+    if (UTexture2D* Previous=Cache.Get()) return Previous;
+    constexpr int32 Size=1024;
+    UTexture2D* Image=UTexture2D::CreateTransient(Size,Size,PF_B8G8R8A8);
+    if (!Image || !Image->GetPlatformData()) return nullptr;
+    TArray<FColor> Ink;
+    Ink.Init(FColor(86,91,97,255),Size*Size);
+    FRandomStream Dice(30971);
+    auto Fill=[&](int32 Left,int32 Top,int32 Width,int32 Height,int32 Tone)
+    {
+        const uint8 L=uint8(FMath::Clamp(Tone,0,255));
+        const int32 Right=FMath::Min(Left+Width,Size),Bottom=FMath::Min(Top+Height,Size);
+        for (int32 J=Top;J<Bottom;++J)
+            for (int32 I=Left;I<Right;++I)
+                Ink[J*Size+I]=FColor(L,L,L,255);
+    };
+    for (int32 Row=0;Row<Size;)
+    {
+        const int32 H=Dice.RandRange(18,63), Key=Dice.RandRange(184,215);
+        for (int32 Col=0;Col<Size;)
+        {
+            const int32 W=Dice.RandRange(22,107);
+            const int32 Base=Dice.RandRange(0,8)?Key+Dice.RandRange(-27,25):Dice.RandRange(104,143);
+            Fill(Col+1,Row+1,W-1,H-1,Base);
+            Fill(Col+1,Row+1,W-1,1,Base+43);
+            Fill(Col+W-1,Row+1,1,H-1,Base-39);
+            const int32 Type=Dice.RandRange(0,6);
+            if (Type==0 || Type==1)
+            {
+                const int32 Cut=Dice.RandRange(9,W-8);
+                Fill(Col+Cut,Row+1,1,H-1,Base-49);
+                Fill(Col+Cut+1,Row+1,W-Cut-2,H-2,Base+18);
+                Fill(Col+2,Row+H-6,Cut-3,3,Base-36);
+                Fill(Col+W-7,Row+4,3,3,Base-74);
+            }
+            else if (Type==2)
+            {
+                Fill(Col+4,Row+4,W-8,H-8,Base-103);
+                for (int32 J=5;J<H-5;J+=4) Fill(Col+5,Row+J,W-10,2,Base-29);
+            }
+            else
+            {
+                for (int32 J=0;J<4;++J)
+                {
+                    const int32 A=Dice.RandRange(3,W-6), B=Dice.RandRange(3,H-6);
+                    Fill(Col+A,Row+B,Dice.RandRange(2,W-A-1),Dice.RandRange(2,H-B-1),
+                         Base+Dice.RandRange(-39,21));
+                }
+            }
+            Col+=W;
+        }
+        Row+=H;
+    }
+    auto& Mips=Image->GetPlatformData()->Mips;
+    for (int32 I=0,N=Size;N>0;++I,N/=2)
+    {
+        if (I>=Mips.Num()) Mips.Add(new FTexture2DMipMap());
+        auto& Mip=Mips[I];
+        Mip.SizeX=static_cast<uint16>(N);
+        Mip.SizeY=static_cast<uint16>(N);
+        Mip.SizeZ=1;
+        const int32 Bytes=N*N*4;
+        Mip.BulkData.Lock(LOCK_READ_WRITE);
+        void* Destination=Mip.BulkData.Realloc(Bytes);
+        FMemory::Memcpy(Destination,Ink.GetData(),Bytes);
+        Mip.BulkData.Unlock();
+        // Luminance-weighted 2 x 2 box reduction, performed in the old buffer.
+        for (int32 J=0;J<N/2;++J)
+        {
+            for (int32 K=0;K<N/2;++K)
+            {
+                const int32 T=J*N*2+K*2;
+                const int32 A=Ink[T].R,B=Ink[T+1].R,D=Ink[T+N].R,E=Ink[T+N+1].R;
+                const uint8 Grey=uint8(FMath::Sqrt((A*A+B*B+D*D+E*E)*.25));
+                Ink[J*(N/2)+K]=FColor(Grey,Grey,Grey,255);
+            }
+        }
+    }
+    Image->SRGB=true;
+    Image->NeverStream=true;
+    Image->Filter=TF_Trilinear;
+    Image->UpdateResource();
+    Cache=Image;
+    return Image;
+}
+}
+
+void FApogeeOrbitBuilder::Citadel()
+{
+    using namespace ApogeeOrbitDetail;
+    const V Centre=HelixCentre(World.Places[3]);
+    USceneComponent* Parent=Pivot(Centre);
+    FBatch Shell,Utility,Lights,Mechanism,Indicator;
+    HelixPlates(Shell,Utility,Lights);
+    HelixChannel(Utility,Lights);
+    HelixEye(Shell,Utility,Lights);
+    HelixIris(Mechanism,Indicator);
+
+    UMaterialInstanceDynamic* Alloy=Finish(Coating,.27f,.58f,.73f);
+    if (Alloy)
+        if (UTexture2D* Atlas=HullAtlas()) Alloy->SetTextureParameterValue(TEXT("Albedo"),Atlas);
+    Upload(Shell,Alloy,Parent);
+    UMaterialInstanceDynamic* Hardware=Finish(Coating,.46f,.49f,.31f);
+    Upload(Utility,Hardware,Parent);
+    Upload(Lights,Surface,Parent,false);
+    World.Rotunda=Pivot(EyeAxis()*(EyeFloor+412.),Parent);
+    Upload(Mechanism,Hardware,World.Rotunda.Get());
+    Upload(Indicator,Surface,World.Rotunda.Get(),false);
 }
 
 namespace ApogeeOrbitDetail
@@ -2347,7 +2648,12 @@ void AApogeeOrbit::Stream(FVector Location,float Seconds)
         // where a dedicated server has no local camera or animation tick.
         if(Vehicle) Vehicle->SetRelativeRotation(FRotator(
             -7.+13.*FMath::Sin(Time*.23),61.+Time*6.8,11.+Time*3.47));
-        if(Rotunda) Rotunda->SetRelativeRotation(FRotator(0.,Time*.72,0.));
+        if(Rotunda)
+        {
+            FRotator Iris=EyeAxis().Rotation();
+            Iris.Roll=Time*3.1;
+            Rotunda->SetRelativeRotation(Iris);
+        }
         if(InnerGate)
         {
             FRotator Rotation=TransitAxis().Rotation();
@@ -2414,6 +2720,7 @@ bool AApogeeOrbit::Obstructed(FVector Location,float Radius) const
         }
         return false;
     }
+    if(Mode==3 && HelixContact(P-HelixCentre(Places[3]),R)) return true;
     if(Mode==4&&P.Z<CoastElevation(FMath::Min(33000000.,P.Size2D()))+R) return true;
     for(const FBox& Box : Buildings)
         if(Box.ComputeSquaredDistanceToPoint(P)<=R*R) return true;

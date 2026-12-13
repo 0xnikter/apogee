@@ -20,4 +20,16 @@ Earth day, night and clouds, Moon, Mars and Milky Way by [Solar System Scope](ht
 
 Cape Canaveral uses cropped mosaics of aerial imagery from USGS The National Map, USGSImageryOnly including NAIP. [Imagery source](https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer).
 
-Spacecraft, rider, suits, station modules, orbital landmarks and settlements are original procedural models. The Kestrel exterior was modelled in Blender 4.5 with a Python script. The other vehicles use original Three.js meshes from the Apogee web project. Unreal Engine is a trademark of Epic Games, Inc.
+Kestrel and Vesper were modelled in Blender. Planetary vehicles use procedural meshes from the Apogee browser project. Unreal Engine is a trademark of Epic Games, Inc.
+
+## Visual references
+
+This independent fan project has no affiliation with Lucasfilm, Disney or Epic Games. Star Wars names and designs belong to their respective owners. The models were generated from newly authored Blender geometry using reference photos and approximate proportions. Catalog lengths describe fictional ships. In-game scale and interiors differ.
+
+* [X-wing starfighter](https://www.starwars.com/databank/x-wing-starfighter)
+* [Millennium Falcon](https://www.starwars.com/databank/millennium-falcon)
+* [TIE fighter](https://www.starwars.com/databank/tie-fighter)
+* [Naboo N-1](https://www.starwars.com/databank/naboo-n-1-starfighter)
+* [Death Star](https://www.starwars.com/databank/death-star), a visual reference for Helix Citadel
+
+No studio models, film frames or soundtrack recordings from Star Wars are included. This project grants no license to the underlying franchise rights.

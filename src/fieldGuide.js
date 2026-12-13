@@ -1,3 +1,5 @@
+import { inviteActions, wireInvite } from "./reel.js";
+import { gameLink } from "./share.js";
 import {
   createElement,
   Radio,
@@ -32,6 +34,8 @@ export function fieldGuide({
 }) {
   const url = new URL(location.pathname, location.href);
   url.searchParams.set("world", planet);
+  const shareUrl = gameLink({ world: planet }),
+    text = "Meet me in " + title + " in APOGEE. Let’s fly together.";
   function pilots() {
     const me = contacts()[0];
     if (!me) return;
@@ -41,8 +45,10 @@ export function fieldGuide({
      <div id="signals"><button>Meet here</button><button>Follow me</button><button>Need help</button><button>Ready</button></div>
      <button class="primary" id="inviteWorld">${ic(UsersRound)} Invite a friend</button>
      <input id="worldLink" aria-label="World link" readonly value="${safe(url.href)}">
+     ${inviteActions({ text, link: shareUrl })}
      ${row("nearby", "Local map", "Hubs, missions and time trials", MapPin)}</div>`,
     );
+    wireInvite(text, shareUrl);
     $("nearby").onclick = board;
     for (const b of $("signals").children)
       b.onclick = () => {

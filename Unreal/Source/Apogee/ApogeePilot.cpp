@@ -16,6 +16,7 @@
 #include "Engine/Engine.h"
 #include "GameFramework/GameUserSettings.h"
 #include "Misc/App.h"
+#include "HAL/PlatformProcess.h"
 
 namespace {
 FVector UnrealPos(apo::V V){return FVector(V.x*100,V.y*100,V.z*100);}
@@ -35,7 +36,9 @@ void AApogeePilot::BeginPlay(){
     GConfig->GetInt(TEXT("Apogee"),TEXT("Paint"),Paint,GGameUserSettingsIni);
     GConfig->GetInt(TEXT("Apogee"),TEXT("Ship"),Selection,GGameUserSettingsIni);
     GConfig->GetInt(TEXT("Apogee"),TEXT("Tune"),Handling,GGameUserSettingsIni);
-    Paint=FMath::Clamp(Paint,0,6);Selection=FMath::Clamp(Selection,0,2);Handling=FMath::Clamp(Handling,0,3);
+    int32 Specified=Selection;
+    if(FParse::Value(FCommandLine::Get(),TEXT("Airframe="),Specified))Selection=Specified;
+    Paint=FMath::Clamp(Paint,0,6);Selection=FMath::Clamp(Selection,0,6);Handling=FMath::Clamp(Handling,0,3);
     bStream=FParse::Param(FCommandLine::Get(),TEXT("ApogeeHost")) ||
         FCString::Stristr(FCommandLine::Get(),TEXT("-PixelStreamingConnectionURL="))!=nullptr;
     bOffscreen=FParse::Param(FCommandLine::Get(),TEXT("RenderOffscreen"));
@@ -166,7 +169,7 @@ void AApogeePilot::Present(const apo::Match& State,int32 NewSeat,int32 Place,int
         bSnap=true;Waypoint=-1;LookYaw=LookPitch=0;
         if(State.world==apo::Station)bCockpit=true;
         if(LastScene==apo::Station&&State.world!=apo::Station)bCockpit=false;
-        if(NewSeat>=0)ServerAction(apo::Fit,Selection+3*Paint+21*Handling);
+        if(NewSeat>=0)ServerAction(apo::Fit,Selection+7*Paint+49*Handling);
     }
     if(!Change&&Seat==NewSeat&&Seat>=0){
         const int Reward=State.ships[Seat].xp-Frame.ships[Seat].xp;
@@ -174,6 +177,15 @@ void AApogeePilot::Present(const apo::Match& State,int32 NewSeat,int32 Place,int
             if(State.battle)Notice(FString::Printf(TEXT("Interception     +%d XP"),Reward));
             else if(Reward>=300)Notice(TEXT("Rescue complete     +300 XP"),4.f);
             else Notice(FString::Printf(TEXT("Signal secured     +%d XP"),Reward));}
+    }
+    if(NewSeat>=0 && NewSeat<4 && Seat==NewSeat && !Change && State.battle &&
+       State.intermission>0 && Frame.intermission<=0){
+        ResultWorld=State.world;
+        ResultPoints=State.ships[NewSeat].score;
+        ResultBots=0;
+        for(const auto& Pilot:State.ships)if(Pilot.live&&Pilot.bot)++ResultBots;
+        bWonRound=State.winner==NewSeat;
+        bDraw=State.winner<0;
     }
     LastScene=State.world;Frame=State;Seat=NewSeat;Position=Place;Active=HumanCount;Waiting=Total;bDirector=CanTravel;
     ElapsedSinceFrame=0;
@@ -208,11 +220,12 @@ void AApogeePilot::Handle(int32 Code){
     else if(Code==7){UGameplayStatics::OpenLevel(this,TEXT("/Engine/Maps/Entry"),true,TEXT("listen?Sector=3?Battle=1"));}
     else if(Code==8){ServerAction(Seat>=0||Position?apo::LeaveSeat:apo::RequestSeat,0);Menu(0);}
     else if(Code==9){UGameplayStatics::OpenLevel(this,TEXT("/Engine/Maps/Entry"),true);}
-    else if(Code>=10&&Code<=19){
+    else if((Code>=10&&Code<=14)||(Code>=40&&Code<=43)){
+        if(Code>=40)Selection=Code-37;
         if(Code<=12)Selection=Code-10;
         if(Code==13)Paint=(Paint+1)%7;
         if(Code==14)Handling=(Handling+1)%4;
-        ServerAction(apo::Fit,Selection+3*Paint+21*Handling);SaveProfile();
+        ServerAction(apo::Fit,Selection+7*Paint+49*Handling);SaveProfile();
     }else if(Code==20){Menu(0);ServerAction(apo::Start,0);}
     else if(Code==21){Menu(0);ServerAction(apo::Skip,0);}
     else if(Code==22){Menu(0);ServerAction(apo::Reset,0);}
@@ -229,6 +242,21 @@ void AApogeePilot::Handle(int32 Code){
         Graphics=(Graphics+2)%3;
         ApplyGraphics();SaveProfile();
         Notice(FString(TEXT("Graphics    /    "))+GraphicsName(),1.7f);
+    }
+    else if(Code==32&&!bStream)Menu(8);
+    else if(Code==33&&!bStream&&PageId==8){
+        // No player input, session data, local host addresses or LAN links.
+        FString Draft=TEXT("Join me for a round of APOGEE in your browser. Four seats. First to 10 wins.");
+        if(ResultWorld>=0){
+            Draft=FString::Printf(TEXT("I %s in APOGEE on Mac. %s. Score %d. Bots %d. Who is up for a round in the web arena?"),
+                bDraw?TEXT("tied"):bWonRound?TEXT("won"):TEXT("finished a round"),*SectorName(ResultWorld),ResultPoints,ResultBots);
+        }
+        Draft.ReplaceInline(TEXT(" "),TEXT("%20"));
+        const FString URL=FString(TEXT("https://x.com/intent/tweet?text="))+Draft+
+            TEXT("&url=https%3A%2F%2Fapogee-sim.vercel.app%2F%3Flive%3D1");
+        FString Error;
+        FPlatformProcess::LaunchURL(*URL,nullptr,&Error);
+        if(!Error.IsEmpty())Notice(TEXT("Could not open X in your browser"));
     }
     else if(Code==30){HostAddress.Reset();Menu(6);}
     else if(Code==31){
@@ -247,6 +275,7 @@ void AApogeePilot::Controls(float Dt){
     if(Press(EKeys::M))Handle(25);
     if(Press(EKeys::H))bClean=!bClean;
     if(Press(EKeys::P))Handle(28);
+    if(Press(EKeys::T)&&!bStream)Menu(PageId==8?0:8);
     if(Press(EKeys::V))Handle(6);
     if(Press(EKeys::C)||Press(EKeys::Gamepad_FaceButton_Right))Handle(24);
     if(Press(EKeys::L)){LookYaw=0;LookPitch=0;}
@@ -380,7 +409,7 @@ void AApogeePilot::Cameras(float Dt){
         Pos+=FVector(0,0,3200*Scale)-Rotation.Vector()*float(11000*Scale+FMath::Min(5000.f,Frame.elapsed*240));
         Fov=66;
     }else{
-        float Dist=Hero?2220:Bike?1150:S.foot?385:1920;
+        float Dist=Hero?(S.model==5?1850:2220):Bike?1150:S.foot?385:S.model==5?1660:1920;
         if(S.dead>0)Dist+=580*(3.25f-S.dead);
         const FVector Origin=Pos+FVector(0,0,S.foot?153:Bike?130:95);
         FVector Offset=-Rotation.Vector()*Dist;

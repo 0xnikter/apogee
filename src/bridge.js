@@ -1,3 +1,5 @@
+import { createReel, inviteActions, wireInvite } from "./reel.js";
+import { gameLink } from "./share.js";
 import * as T from "three";
 import {
   createElement,
@@ -34,7 +36,12 @@ import {
   Crosshair,
   Camera,
 } from "lucide";
-import { stats, configOf, createPractice } from "../lib/matchPhysics.js";
+import {
+  classes,
+  stats,
+  configOf,
+  createPractice,
+} from "../lib/matchPhysics.js";
 import { starSystem, showroom } from "./stellar.js";
 import { apiURL, useRemote, credentials, setSession } from "./network.js";
 import { init, sound, audio } from "./audio.js";
@@ -47,8 +54,27 @@ const sectors = {
   mars: "Mars frontier",
   eclipse: "Lunar eclipse",
 };
-const shipNames = ["Kestrel", "Vesper", "Atlas"];
-const family = ["Interceptor", "Racing fighter", "Heavy cruiser"];
+const shipNames = [
+  "Kestrel",
+  "Vesper",
+  "Atlas",
+  "X-wing T-65",
+  "Millennium Falcon",
+  "TIE fighter",
+  "Naboo N-1",
+];
+const fleet = [3, 1, 2, 0, 6, 4, 5];
+const links = ["kestrel", "vesper", "atlas", "xwing", "falcon", "tie", "n1"];
+const sizes = ["", "", "", "13.4 m", "34.75 m", "8.99 m", "11 m"];
+const family = [
+  "Interceptor",
+  "Racing fighter",
+  "Heavy cruiser",
+  "Rebel fighter",
+  "Light freighter",
+  "Imperial fighter",
+  "Royal fighter",
+];
 const colors = [
   "#ff6428",
   "#f1b930",
@@ -113,6 +139,7 @@ export function createBridge({
   signal,
   ensure,
 }) {
+  const reel = createReel({ modal, close, toast });
   const system = starSystem(),
     show = showroom(system);
   const dialog = $("modal"),
@@ -124,13 +151,45 @@ export function createBridge({
     time = 0,
     pending = false,
     stamp = 0,
-    gear = configOf(read("gear", {})),
+    gear = configOf(read("gear", { ship: 0, skin: 3 })),
     sector = Object.hasOwn(sectors, params.get("sector"))
       ? params.get("sector")
       : "orbit",
     invite = code,
     dirty = false,
     saveTimer;
+  const requested = links.indexOf(params.get("craft"));
+  if (requested >= 0) equip(requested);
+  function equip(n) {
+    gear.ship = classes[n];
+    if (n >= 3) gear.skin = n;
+    else delete gear.skin;
+  }
+  function fleetSelect(id) {
+    return (
+      '<select aria-label="Choose ship" id="' +
+      id +
+      '">' +
+      [3, 5, 4, 6, 0, 1, 2]
+        .map(
+          (n) =>
+            '<option value="' +
+            n +
+            '" ' +
+            (n === (gear.skin ?? gear.ship) ? "selected" : "") +
+            ">" +
+            shipNames[n] +
+            "</option>",
+        )
+        .join("") +
+      "</select>"
+    );
+  }
+  function pick(e) {
+    equip(Number(e.target.value));
+    persist();
+    display();
+  }
   const guest = "Pilot-" + credentials().pilot.slice(-4).toUpperCase();
   function callsign() {
     return profile.name || guest;
@@ -222,7 +281,7 @@ export function createBridge({
       const data = await post("profile", { op: "profile" });
       if (key !== credentials().session) return;
       profile = data;
-      if (data.gear && !dirty) {
+      if (data.gear && !dirty && requested < 0) {
         gear = data.gear;
         save("gear", gear);
       }
@@ -255,9 +314,17 @@ export function createBridge({
     const { speed, turn, shield } = stats(gear.ship, gear.tune);
     label("callName", profile.name || "Sign in");
     label("xpValue", (profile.xp || 0) + " XP");
-    label("shipTitle", shipNames[gear.ship]);
-    label("shipClass", family[gear.ship]);
-    label("shipCode", "0" + (gear.ship + 1) + " / 03");
+    const index = gear.skin ?? gear.ship;
+    label("shipTitle", shipNames[index]);
+    $("shipTitle").dataset.fit =
+      index === 4 ? "long" : index >= 3 ? "mid" : "stock";
+    label("shipClass", family[index]);
+    label("shipCode", "0" + (fleet.indexOf(index) + 1) + " / 07");
+    $("paints").hidden = !!gear.skin;
+    $("fleetRow").hidden = !gear.skin;
+    $("chooseHull").value = index;
+    if ($("eventHull")) $("eventHull").value = index;
+    label("sizeRef", sizes[index]);
     $("rating").innerHTML = [
       ["Speed", speed, 47],
       ["Agility", Math.round(turn * 36), 100],
@@ -278,7 +345,12 @@ export function createBridge({
     $("inviteCancel").hidden = !invite;
   }
   function switchShip(n) {
-    gear.ship = (gear.ship + 3 + n) % 3;
+    equip(
+      fleet[
+        (fleet.indexOf(gear.skin ?? gear.ship) + fleet.length + n) %
+          fleet.length
+      ],
+    );
     persist();
     display();
   }
@@ -299,23 +371,27 @@ export function createBridge({
     </div></div>
     <div id="selection">
     <div id="shipswitch"><span id="shipClass"></span><div>${btn("shipPrev", "Previous ship", ChevronLeft, "")}<small id="shipCode"></small>${btn("shipNext", "Next ship", ChevronRight, "")}</div></div>
-    <h2 id="shipTitle"></h2>
+    <div id="fleetName"><h2 id="shipTitle"></h2>${ic(ChevronDown)}${fleetSelect("chooseHull")}</div>
     <div id="rating"></div>
+    <div id="fleetRow" hidden><span>Signature livery</span><span id="sizeRef"></span></div>
     <div id="paints">${colors.map((c, i) => `<button aria-label="${["Solar", "Gold", "Teal", "Cobalt", "Iris", "Crimson", "Ice"][i]} paint" style="--swatch:${c}" data-paint="${c}"></button>`).join("")}</div>
     <div id="tuning">${["balanced", "speed", "turn", "shield"].map((t, i) => `<button data-tune="${t}">${["Balanced", "Speed", "Agility", "Shield"][i]}</button>`).join("")}</div>
     </div>
     <div id="boarding">
       <div id="destination"><button id="sectorBtn">${ic(Map)}<span id="sectorName"></span>${ic(ChevronDown)}</button><button id="inviteCancel">Cancel invite</button><small>3 min · 10 kills</small></div>
       <div class="combatCta"><button id="quick"><span id="joinLabel"></span> ${ic(ArrowRight)}</button><button id="party" aria-label="Play with friends">${ic(UsersRound)} Friends</button></div>
-      <div class="underCta"><button id="training">${ic(Target)} Bot practice</button><button id="freeMode">${ic(Globe2)} Free roam</button></div>
+      <div class="underCta"><button id="training">${ic(Target)} Bot practice</button><button id="freeMode">${ic(Globe2)} Free roam</button><button id="recaps" hidden>Highlights</button></div>
     </div>
     <button id="cinema" title="Cinematic mode (H)">${ic(ScanLine)}<span>Cinema</span></button>
     <a class="made" href="https://x.com/0xnick__" target="_blank" rel="noopener noreferrer">@0xnick__</a>
     `;
+    reel.notify();
+    on("recaps", () => reel.library(true));
     on("arenaMode", chooseArena);
     on("silence", mute);
     on("screen", () => $("full").click());
     on("options2", settings);
+    $("chooseHull").onchange = pick;
     on("shipPrev", () => switchShip(-1));
     on("shipNext", () => switchShip(1));
     on("launchMode", legacy);
@@ -354,9 +430,12 @@ export function createBridge({
       "Live arena",
       `<div class="passport"><div class="liveBanner"><small>EARTH ORBIT</small><strong id="slots">Connecting…</strong><span id="lineSize"></span></div>
       <p>Four pilots fly at a time. When it’s full, watch a pilot while you wait. Seats rotate after each round. Bots fill empty seats. Unranked.</p>
+      <label id="eventChoice">Ship ${fleetSelect("eventHull")}</label>
       <button class="primary" id="livePlay">${ic(UsersRound)}<span id="startLive">Join arena</span></button>
-      <button class="option" id="watchOnly" disabled>Watch only ${ic(ChevronRight)}</button></div>`,
+      <button class="option" id="watchOnly" disabled>Watch only ${ic(ChevronRight)}</button><button class="option" id="inviteEvent">Invite friends ${ic(UsersRound)}</button></div>`,
     );
+    $("eventHull").onchange = pick;
+    on("inviteEvent", () => inviteFriend("@LIVE"));
     on("livePlay", () => start("LIVE"));
     on("watchOnly", () => start("WATCH"));
     const el = $("slots");
@@ -516,14 +595,13 @@ export function createBridge({
     if ($("silence")) $("silence").innerHTML = ic(prefs.on ? Volume2 : VolumeX);
   }
   function inviteFriend(code, copy = false) {
-    const url = new URL(location.pathname, location.href);
     const broadcast = code === "@LIVE";
-    if (broadcast) url.searchParams.set("live", "1");
-    else {
-      url.searchParams.set("room", code);
-      url.searchParams.set("sector", sector);
-    }
-    const link = url.href;
+    const link = gameLink({ room: code, sector });
+    const text = broadcast
+      ? "Join my live APOGEE arena. Four seats, or watch from the queue."
+      : "Meet me in " +
+        sectors[sector] +
+        " for a round of APOGEE. First to 10 wins.";
     async function write() {
       try {
         await navigator.clipboard.writeText(link);
@@ -538,8 +616,9 @@ export function createBridge({
     if (copy) return write();
     modal(
       broadcast ? "Live arena" : "Room " + code,
-      `<div class="passport"><p>${broadcast ? "Share the public event. Friends can fly, queue or watch." : "Share this link. Up to eight pilots can join the same battle."}</p><input id="inviteLink" value="${escape(link)}" readonly><button class="primary" id="copyInvite">${ic(Copy)} Copy invite</button></div>`,
+      `<div class="passport"><p>${broadcast ? "Share the public event. Friends can fly, queue or watch." : "Share this link. Up to eight pilots can join the same battle."}</p><input id="inviteLink" value="${escape(link)}" readonly><button class="primary" id="copyInvite">${ic(Copy)} Copy invite</button>${inviteActions({ text, link, privateRoom: !broadcast })}</div>`,
     );
+    wireInvite(text, link);
     on("copyInvite", write);
   }
   async function start(room, planet) {
@@ -589,6 +668,7 @@ export function createBridge({
       prepare(surface ? "surface" : "battle");
       sound("jump");
       run = flight({
+        reel,
         system,
         entry,
         renderer,
@@ -633,8 +713,13 @@ export function createBridge({
       pending = false;
       modal(
         "Flight unavailable",
-        `<p>${escape(errorText(e))}</p><button id="soloNow" class="primary">Fly with bots</button><button class="option" id="again">Try again</button>`,
+        `<p>${escape(errorText(e))}</p>${(e.status === 404 || e.status === 409) && !live ? '<button id="publicRoom" class="primary">Find an open match</button>' : ""}<button id="soloNow" class="primary">Fly with bots</button><button class="option" id="again">Try again</button>`,
       );
+      if ($("publicRoom"))
+        on("publicRoom", () => {
+          clearInvite();
+          start("");
+        });
       on("soloNow", () => start("SOLO"));
       on("again", () => start(room, planet));
     }

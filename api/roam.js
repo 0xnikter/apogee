@@ -68,13 +68,14 @@ const exchange = `
 `;
 
 function presence(body, account, id) {
-  const { ship, color, name } = configOf(body);
+  const { ship, skin, color, name } = configOf(body);
   const landed = body.landed === true;
   const record = {
     id,
     seq: body.seq,
     name: account?.name || name || "Pilot-" + id.slice(0, 4),
     ship,
+    ...(skin ? { skin } : {}),
     color,
     ...point(body),
     pitch: angle(body.pitch),

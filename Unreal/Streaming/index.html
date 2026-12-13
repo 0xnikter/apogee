@@ -32,6 +32,7 @@
         <p id="status" role="status">Checking the Unreal client…</p>
         <div id="choices"><button id="pilot">Fly now</button><button id="watch">Watch</button></div>
         <button id="cancel" hidden>Cancel</button>
+        <button id="replay" hidden>View highlight</button>
         <button id="retry" hidden>Return to lobby</button>
         <button id="play" hidden>Play stream</button>
         </div>
@@ -42,10 +43,36 @@
       <div id="bar" hidden>
         <span id="role"></span>
         <span id="roomInfo"></span>
+        <button id="record" hidden title="Record up to 60 seconds of gameplay with game audio">Record</button>
         <button id="audio">Enable audio</button>
         <button id="full">Fullscreen</button>
         <button id="leave">Leave</button>
       </div>
+      <div id="clipNote" role="status" hidden></div>
+      <dialog id="highlight" aria-labelledby="clipHeading">
+        <header>
+          <div>
+            <p class="eyebrow">APOGEE</p>
+            <h2 id="clipHeading">Flight highlight</h2>
+          </div>
+          <button id="closeClip" aria-label="Close preview">×</button>
+        </header>
+        <div id="clipPlayer"></div>
+        <div class="clipRow">
+          <span id="clipInfo"></span>
+          <button id="discard">Discard</button>
+        </div>
+        <div class="clipActions">
+          <a id="download" download>Download</a>
+          <button id="shareClip" hidden>Share</button>
+          <a id="draft" target="_blank" rel="noopener noreferrer">Post on X ↗</a>
+        </div>
+        <p id="clipMessage" role="status">To post on X, download the clip and attach it to the draft.</p>
+        <footer>
+          <span id="clipState"></span>
+          <a href="https://apogee-sim.vercel.app/?live=1" target="_blank" rel="noopener noreferrer">Play web game ↗</a>
+        </footer>
+      </dialog>
     </main>
     <script src="/stream.js" defer></script>
   </body>

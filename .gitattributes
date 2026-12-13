@@ -1,2 +1,5 @@
 docs/app.js linguist-generated=true -diff
 docs/chunks/*.js linguist-generated=true -diff
+docs/assets/hull-*.bin binary
+Unreal/Content/Craft/*.apcraft binary
+Unreal/SourceMedia/*.blend binary

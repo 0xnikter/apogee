@@ -339,3 +339,34 @@ export function sound(event, side = 0) {
     layer(760, 46, 1.46, 0.68, 0.054, "noise");
   } else route.disconnect();
 }
+
+// A separate, local effects bus keeps the licensed score, microphone and
+// system audio out of player clips. Respect mute and the current game level.
+export function clipAudio() {
+  if (
+    !context ||
+    !master ||
+    !effects ||
+    !rumble ||
+    !context.createMediaStreamDestination
+  )
+    return;
+  const sink = context.createMediaStreamDestination(),
+    mix = context.createGain();
+  mix.gain.value = master.gain.value;
+  effects.connect(mix);
+  rumble.connect(mix);
+  mix.connect(sink);
+  return {
+    track: sink.stream.getAudioTracks()[0],
+    sync() {
+      mix.gain.value = master.gain.value;
+    },
+    close() {
+      effects.disconnect(mix);
+      rumble.disconnect(mix);
+      mix.disconnect();
+      sink.stream.getTracks().forEach((t) => t.stop());
+    },
+  };
+}

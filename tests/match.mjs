@@ -468,3 +468,23 @@ test(
     );
   },
 );
+
+test("every pilot sees the same flight skins, without changing the class", () => {
+  const match = createMatch("ABC123", false, start, 0.13);
+  const ships = [0, 2, 1, 1];
+  for (const [i, ship] of ships.entries())
+    addPlayer(match, "flier" + i, { name: "Ace" + i, ship, skin: 3 + i });
+  for (const i of ships.keys()) {
+    const frame = snapshot(match, "flier" + i, 0);
+    for (const [j, ship] of ships.entries()) {
+      const other = frame.players.find((p) => p.id === "flier" + j);
+      assert.equal(other.ship, ship);
+      assert.equal(other.skin, 3 + j);
+      assert.equal(other.maxShield, stats(ship).shield);
+    }
+  }
+  for (const skin of [3, 4, 5, 6, "3", 0, -1, 50, null, {}]) {
+    const ship = skin === 3 ? 1 : 0;
+    assert.equal(configOf({ ship, skin }).skin, undefined);
+  }
+});

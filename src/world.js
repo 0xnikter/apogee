@@ -1,7 +1,7 @@
 import { runWorld } from "./run.js";
 import { citadel } from "./bastion.js";
 import { launchModel } from "./rockets.js";
-import { makeFighter, animateFighter } from "./hangar.js";
+import { dress, makeFighter, animateFighter } from "./hangar.js";
 import { fleet, wreckage } from "./fleet.js";
 import { roadster } from "./roadster.js";
 import { horizon, skyShader } from "./horizon.js";
@@ -1230,13 +1230,15 @@ export function engine(canvas, renderer = createRenderer(canvas)) {
   const interceptor = group(scene);
   let custom, keyGear;
   function airframe(gear, time, drive) {
-    const key = (gear?.ship ?? 0) + "/" + (gear?.color ?? "");
+    const key =
+      (gear?.ship ?? 0) + "/" + (gear?.color ?? "") + "/" + (gear?.skin ?? 0);
     if (key !== keyGear) {
       if (custom) {
         interceptor.remove(custom);
         custom.getObjectByName("Exhaust")?.material.dispose();
       }
       custom = makeFighter(gear?.ship, gear?.color);
+      if (gear?.skin) dress(custom, gear.skin, gear.color);
       keyGear = key;
       const shape = new T.Box3();
       custom.traverse((o) => {

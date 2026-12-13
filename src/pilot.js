@@ -1,3 +1,4 @@
+import { dress } from "./hangar.js";
 import { relayScreen } from "./relay.js";
 import { trails } from "./trails.js";
 import { arrival } from "./transit.js";
@@ -158,7 +159,7 @@ export function flight(opts) {
   entry.classList.remove("pov");
   entry.innerHTML = `
  <div id="vignette"></div>
- <div id="flightTools">${button("flightMenu", Pause, "Flight menu (Esc)")}<div class="flightName">${title}<small id="liveCode">${surface ? craft : broadcast ? "Live arena" : practice ? "Practice" : first.private ? "Private · " + first.room : "Open battle"}</small></div></div>
+ <div id="flightTools">${button("flightMenu", Pause, "Flight menu (Esc)")}${button("recordClip", Video, "Record highlights (T)")}<div class="flightName">${title}<small id="liveCode">${surface ? craft : broadcast ? "Live arena" : practice ? "Practice" : first.private ? "Private · " + first.room : "Open battle"}</small></div></div>
  <div id="missionTime"><strong id="remaining"></strong><small id="frags"></small></div>
  <div id="deckTools">${!surface && !practice ? '<button id="invites">' + ic(UsersRound) + " Invite</button>" : ""}${button("flightWorld", Orbit, "Navigate (M)")}${button("changeCam", Camera, "Change camera (C)")}${button("film", ScanLine, "Cinema (H)")}</div>
  <div id="gameNote"></div>
@@ -273,6 +274,14 @@ export function flight(opts) {
     text = msg;
     messageUntil = age + s;
   };
+  const clips = opts.reel.flight({
+    src: renderer.domElement,
+    title,
+    planet,
+    first,
+    practice,
+    announce,
+  });
   function event(e, s) {
     const me = s.self,
       from = new V(e.x, e.y, e.z),
@@ -290,6 +299,7 @@ export function flight(opts) {
         hit = 0.24;
       }
     } else if (e.type === "boom") {
+      if (me && (e.source === me || self)) clips.mark(self ? 1 : 4);
       fx.boom(from);
       if (self || !p || from.distanceTo(temp.set(p.x, p.y, p.z)) < 90)
         sound(self ? "hurt" : "burst");
@@ -345,6 +355,9 @@ export function flight(opts) {
     modal(
       "Scoreboard",
       table(match.snap) +
+        (clips.has()
+          ? '<button id="pastRound" class="option">Flight highlights ↗</button>'
+          : "") +
         (broadcast
           ? "<p>Unranked · " +
             match.snap.live.waiting +
@@ -352,6 +365,7 @@ export function flight(opts) {
           : "") +
         "<p>First to 10 kills or the leader at 3 minutes wins. Fewer deaths break ties.</p>",
     );
+    call("pastRound", () => clips.library(true));
   }
   function table(snap) {
     return (
@@ -386,14 +400,16 @@ export function flight(opts) {
     if (data.accepted === false) announce("Lap saved locally");
   }
   function showFinish(result, best, assisted) {
+    clips.lap(fmt(result), assisted);
     if (document.body.classList.contains("cinema")) return;
     modal(
       "Touchdown",
       `<div class="passport"><strong>${fmt(result)}</strong><small>${assisted ? "Guided lap · Unranked" : result === best ? "New personal best" : "Best · " + fmt(best)}</small>
-    <div id="leaders">${results()}</div><button id="lift" class="primary">${ic(Rocket)} Take off</button>
+    <div id="leaders">${results()}</div><button id="postLap" class="option">Share lap ${ic(Video)}</button><button id="lift" class="primary">${ic(Rocket)} Take off</button>
     <button id="retryLap" class="option">Race again ${ic(RotateCcw)}</button><button class="option" id="worldJump">Next world ${ic(Orbit)}</button>
     <button class="option" id="shareLap">Copy course link ${ic(UsersRound)}</button></div>`,
     );
+    call("postLap", () => clips.library(true));
     call("lift", () => {
       close();
       race.launch();
@@ -429,6 +445,7 @@ export function flight(opts) {
           planet,
           notify: announce,
           crash: (pos, free) => {
+            clips.mark(1);
             fx.boom(pos);
             if (free) {
               hurt = 0.45;
@@ -536,6 +553,8 @@ export function flight(opts) {
       <div class="key">${surface ? "Land / exit" : "Fire / boost"}<kbd>${touch ? (surface ? "Land / Exit" : "Crosshair / ↑") : surface ? "Space / F" : "Space / Shift"}</kbd></div>
       <button id="unpause" class="primary">${ic(Play)} Resume</button>
       ${surface ? '<button id="tasks" class="option">Explore ' + ic(Compass) + '</button><button class="option" id="flyby">' + (tracking ? "Chase camera" : "Flyby camera") + ic(Video) + '</button><button class="option" id="resetRace">' + (circuit?.racing ? "Restart trial" : "Recover vehicle") + ic(RotateCcw) + "</button>" : ""}
+      ${clips.available ? '<button class="option" id="recordMenu">' + (clips.recording() ? "Stop and review clips" : "Record highlights") + " " + ic(Video) + "</button><small>12-second clips stay in this tab. The camera button or T stops recording.</small>" : ""}
+      ${clips.has() ? '<button class="option" id="recentClips">Flight highlights ' + ic(ArrowRight) + "</button>" : ""}
       <button class="option" id="openPrefs">Settings ${ic(Settings)}</button>
       <button class="option" id="goHome">Leave for hangar ${ic(ArrowRight)}</button></div>`,
     );
@@ -546,6 +565,11 @@ export function flight(opts) {
     call("tasks", () => panel.board());
     call("goHome", lobby);
     call("unpause", close);
+    call("recordMenu", () => {
+      close();
+      clips.toggle();
+    });
+    call("recentClips", () => clips.library(true));
     call("openPrefs", settings);
     call("resetRace", () => {
       close();
@@ -556,7 +580,7 @@ export function flight(opts) {
   }
   call("film", cinema);
   call("changeCam", cameraMode);
-  call("invites", () => inviteFriend(first.room));
+  call("invites", () => inviteFriend(broadcast ? "@LIVE" : first.room));
   call("flightMenu", menu);
   call("flightWorld", worldMenu);
   call("pilots", surface ? panel.pilots : scoreboard);
@@ -581,6 +605,7 @@ export function flight(opts) {
     if (!down || e.repeat) return;
     if (watching() && ["ArrowLeft", "ArrowRight"].includes(code))
       sim.cycle(code === "ArrowLeft" ? -1 : 1);
+    if (code === "KeyT") clips.toggle();
     if (code === "KeyR") toggleMap();
     if (code === "Escape" || code === "KeyP") {
       if (mapOpen) toggleMap();
@@ -711,13 +736,15 @@ export function flight(opts) {
     for (const q of players) {
       const me = q === p;
       let body = ships.get(q.id);
-      const kind = q.ship + q.color;
+      const skin = q.skin ?? (me && surface ? options.skin : undefined);
+      const kind = q.ship + q.color + "/" + (skin ?? 0);
       if (body?.userData.model !== kind) {
         if (body) {
           disposeRide(body);
           body.removeFromParent();
         }
         body = makeRide(planet, q.ship, q.color);
+        if (skin && !body.userData.ride) dress(body, skin, q.color);
         body.userData.model = kind;
         body.position.set(q.x, q.y, q.z);
         fleet.add(body);
@@ -902,7 +929,10 @@ export function flight(opts) {
       if (broadcast) showLive(snap);
       const over = $("report");
       if (snap.restart) {
-        if (over.hidden) {
+        if (over.hidden || over.dataset.round !== String(snap.round)) {
+          over.dataset.round = String(snap.round);
+          if (!watching()) clips.round(snap);
+          else clips.stop();
           const champion = players.find((q) => q.id === snap.winner);
           over.innerHTML =
             "<strong>" +
@@ -913,7 +943,18 @@ export function flight(opts) {
               : "Draw") +
             "</strong>" +
             table(snap) +
-            '<span id="nextRound"></span>';
+            '<span id="nextRound"></span><div class="resultActions">' +
+            (!watching()
+              ? '<button id="postRound">Share result ↗</button>'
+              : "") +
+            (!practice
+              ? '<button id="inviteAgain">Invite friends</button>'
+              : "") +
+            "</div>";
+          call("postRound", () => clips.library(true));
+          call("inviteAgain", () =>
+            inviteFriend(broadcast ? "@LIVE" : first.room),
+          );
           over.hidden = false;
         }
         put(
@@ -1038,6 +1079,7 @@ export function flight(opts) {
         altitude: p.altitude ?? null,
       });
     updateUI();
+    clips.frame();
     warp(age);
     hud.draw({
       p,
@@ -1067,6 +1109,7 @@ export function flight(opts) {
     },
     stop() {
       destroyed = true;
+      clips.close();
       entry.classList.remove("watching");
       sim?.leave();
       roam?.leave();
