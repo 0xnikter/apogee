@@ -603,12 +603,54 @@ static void Tower(FKit& K, V P, double HX, double HY, double H, uint32 Key, bool
             const double Offset=R.Range(-.57,.25);
             const double Radius=R.Range(.25,.68);
             const V L=Axis+A*(Width*Offset)+V(0,0,Z);
-            const V U=L+A*(Width*Radius*1.74), W(0,0,Near?1.64:2.13);
-            K.Panel(Surface,L,U,U+W,L+W,Light,Out);
-            if (Near)
+            // Clip each bank to the chamfer; nothing hangs beyond the facade.
+            const V U=L+A*(Width*std::min(Radius*1.74,.978-Offset)), W(0,0,Near?1.64:2.13);
+            if (!Near || F==0) K.Panel(Surface,L,U,U+W,L+W,Light,Out);
+            else if (!K.PhysicsOnly)
             {
                 const V D=Axis+V(0,0,Z-.6);
                 K.Panel(Surface,D-A*Width,D+A*Width,D+A*Width+V(0,0,.37),D-A*Width+V(0,0,.37),Deck,Out);
+                // Separate the occupied part of a floor into recessed bays.
+                // Keep the building random sequence independent of detailing.
+                const int32 Count=std::max(2,int32((U-L).Size()/2.03));
+                const V Stride=(U-L)/double(Count);
+                for (int32 J=0; J<Count; ++J)
+                {
+                    const V S=L+Stride*(J+.051), E=S+Stride*.892;
+                    const uint32 Variant=Hash(J+17*F,int32(Z),Key);
+                    const V Top=W*(Variant%6==0?.48:1.);
+                    const FColor PanelInk=Variant%5==1?Paint(0x283547):Light;
+                    K.Panel(Surface,S,E,E+Top,S+Top,PanelInk,Out);
+                    if (On && Variant%3==1)
+                    {
+                        const V Blind=S+Top*.6+Out*.027;
+                        const V SpanA=Stride*.892, Lip(0,0,.153);
+                        K.Panel(Surface,Blind,Blind+SpanA,Blind+SpanA+Lip,Blind+Lip,Deck,Out);
+                    }
+                }
+            }
+        }
+        if (Near && F%2 && Out.Y*(P.Y-Channel(P.X))<0 && !K.PhysicsOnly)
+        {
+            // Ground floor shopping arcade behind an anodised canopy.
+            const V Centre=P+Out*(Depth+2.99)+V(0,0,3.54);
+            const V Z(0,0,1);
+            const double WidthArc=HX*.71;
+            const double Angle=Tau*.25*F;
+            K.Box(Centre+Z*2.15,V(.21,WidthArc*2,4.3),Paint(0x314866),Glass,Angle);
+            K.Box(Centre+Z*4.42+Out*.41,V(1.48,WidthArc*2+.71,.39),Frame,Surface,Angle);
+            K.Box(Centre+Z*4.34+Out*1.16,V(.056,WidthArc*2+.34,.084),Neon,Surface,Angle);
+            for (int32 J=-4; J<=4; ++J)
+            {
+                const V Post=Centre+A*(J*WidthArc*.25)+Out*.17;
+                const V Cap=Post+Z*4.38;
+                K.Panel(Surface,Post-A*.087,Post+A*.087,Cap+A*.087,Cap-A*.087,Deck,Out);
+                if (J<4)
+                {
+                    const V Lamp=Post+A*(WidthArc*.034)+Z*3.86;
+                    const V End=Lamp+A*(WidthArc*.181);
+                    K.Panel(Surface,Lamp,End,End+Z*.094,Lamp+Z*.094,Paint(0xffc595,1,.34),Out);
+                }
             }
         }
         // Tall mullions divide the strips into independent window bays.
@@ -829,6 +871,43 @@ static void Breakwater(FKit& K,int Side)
             const V R=Q+Z*3.38+Out*1.41, S=Q+Z*4.48-Out*1.95, L(3.02,0,0);
             K.Panel(Surface,R-L,R+L,S+L,S-L,Cloth,Z);
             K.Box(R-Z*.16,V(6,.12,.42),Cloth);
+            if(!K.PhysicsOnly)
+            {
+                // Lit stock displays and hand-painted stripes under the awning.
+                const FColor Accent=Side<0?Gold:Blue;
+                const V Sign=R-Z*.78-Out*.31;
+                K.Box(Sign,V(3.43,.17,.56),Lead);
+                K.Box(Sign+Out*.098+Z*.181,V(3.28,.031,.048),Accent);
+                for(int N=-3;N<=3;++N)
+                {
+                    const V Line=Sign+Out*.098+V(N*.37,0,-.041);
+                    K.Box(Line,V(N%2?.19:.26,.027,.063+.039*((N+3+I)%4)),Shell);
+                    const V Stripe=R+V(N*.842,0,-.166)+Out*.066;
+                    K.Box(Stripe,V(.194,.016,.372),Trim);
+                }
+                for(int D:{-1,1})
+                {
+                    const V Hook=R+V(D*1.48,0,0)-Out*.31;
+                    K.Pipe(Hook+Out*.31,Hook-Z*.67,.03,Lead,5);
+                    K.Box(Q+V(D*1.82,0,.56)+Out*.51,V(1.31,.044,.54),Shell);
+                    K.Box(Q+V(D*1.82,0,.56)+Out*.54,V(1.14,.033,.41),Lead);
+                    const V Bulb=Q+V(D*2.37,0,2.69)+Out*.69;
+                    K.Pipe(Bulb,Bulb+Z*1.06,.031,Lead,5);
+                    K.Drum(Bulb,-.33,0,.193,.109,Accent,8);
+                    K.Drum(Bulb,0,.092,.127,.106,Lead,8);
+                }
+                for(int N=-2;N<=2;++N)
+                {
+                    const V Tray=Q+V(N*.96,0,1.27);
+                    K.Box(Tray,V(.868,.81,.146),Paint(0x754533));
+                    const FColor Stock=Paint((N+I)%3==0?0xc04529:N%2?0x869849:0xeb9848);
+                    for(int J=0;J<3;++J)
+                    {
+                        const V Crate=Tray+V((J-1)*.243,0,.18+.037*((N+I+3+J)%3));
+                        K.Box(Crate,V(.206,.646,.27),Stock);
+                    }
+                }
+            }
             K.Solid(Q+Z*1.99,V(2.94,1.36,2.1));
             for(int D:{-1,1})K.Pipe(Q+L*D+Out*1.4,R+L*D,.07,Shell,5);
         }
@@ -1453,7 +1532,13 @@ static void Landing(FKit& K, int32 Biome, int32 Id)
                 for (int32 J=0; J<7; ++J)
                 {
                     const V W=Level+V((J-3)*1.57,-Side*8.48,1.9);
-                    K.Box(W,V(1.16,.077,1.438),(J+Id)%4?A:B);
+                    const uint32 Bay=Hash(I*19+J,D,uint32(Id+43));
+                    const FColor Interior=Bay%4==0?Paint(0x213846):Paint(Bay%3?0xffbe86:0x96dae9,.84,.29);
+                    K.Box(W,V(1.32,.081,2.02),Interior);
+                    K.Box(W+V(.74,-Side*.09,-.21),V(.148,.32,3.37),Dark);
+                    K.Box(W+V(0,-Side*.062,.63),V(1.34,.073,.079),Brass);
+                    if(Bay%3==1)
+                        K.Box(W+V(0,-Side*.074,-.57),V(1.33,.038,.45),Dark);
                 }
                 K.Box(Level+V(0,-Side*8.986,3.469),V(12.611,.069,.235),B);
             }
@@ -1589,6 +1674,97 @@ static void Turbine(FKit& K, int32 Biome)
         K.Box(Tip,V(.352,1.948,.51),Beacon,Surface,A);
     }
 }
+// Commuter hydrofoils and the longer overnight canal liners. The segmented
+// belt follows the radius of the pressure hull rather than a flat box. A
+// single airframe is uploaded once and moved as a unit along its flight lane.
+static void MeridianLiner(FKit& K, int32 Id)
+{
+    const bool LongHaul=Id%3==0;
+    const bool Daylight=Id%3==1;
+    const double Size=LongHaul?1.19:Daylight?.86:1.04;
+    const FColor Ceramic=Paint(LongHaul?0xf0dfbb:Daylight?0xebb97b:0x71a1ae);
+    const FColor Carbon=Paint(0x152535), Steel=Paint(0x495768), Chrome=Paint(0xbabfc4);
+    const FColor LiveryBand=Paint(LongHaul?0xbe4828:Daylight?0x248588:0xd9ccb4);
+    const FColor Accent=Paint(Daylight?0xff9638:0x64fcff,1,.91);
+    const FColor Glow=Paint(0xffe6bc,1,.84), Lens=Paint(0x19364b);
+    const V Forward(1,0,0), Up(0,0,1);
+    // Axis, half-beam, keel and cabin roof in metres.
+    struct FMeridianLoft { double X,Y,Base,Roof; };
+    const FMeridianLoft Hull[]={
+        {-14.6,1.08,-.03,1.66}, {-11.7,2.95,-1.13,2.34},
+        {-7.6,3.54,-2.14,2.75}, {5.8,3.54,-2.04,2.75},
+        {9.7,3.18,-1.65,2.42}, {14.5,2.16,-1.02,1.38}, {16.41,.63,-.35,.61}};
+    auto Point=[Size,&Hull](int Index,int Side,int Row) {
+        const FMeridianLoft& Frame=Hull[Index];
+        constexpr double Widths[]={0,.72,.971,1,.924,.756,0};
+        constexpr double Levels[]={0,.047,.294,.532,.817,.952,1};
+        return V(Frame.X,Side*Frame.Y*Widths[Row],Mix(Frame.Base,Frame.Roof,Levels[Row]))*Size;
+    };
+    for(int Side : {-1,1})
+    {
+        const V Out(0,Side,0);
+        const FColor Signal=Paint(Side==1?0x5dfed4:0xff4942,1,1);
+        for(int I=0;I<6;++I)
+        {
+            for(int J=0;J<6;++J)
+            {
+                const bool Window=J==3 || (I>=4 && J==4);
+                const FColor Colour=Window?Lens:J==2?LiveryBand:J==0?Carbon:J==1?Steel:Ceramic;
+                const V N=Out+Up*((J-2.5)*.81)+Forward*((I-2.5)*.26);
+                K.Panel(Window?Glass:Surface,Point(I,Side,J),Point(I+1,Side,J),
+                    Point(I+1,Side,J+1),Point(I,Side,J+1),Colour,N);
+            }
+            const int Edge=Side>0?6:0;
+            // The very first frame row tapers to a point. Start that
+            // cap at its wide edge to keep the surface normal well defined.
+            const int A=I==0?1:I, B=I==0?0:I+1;
+            K.Panel(Surface,Point(Edge,-1,A),Point(Edge,1,A),
+                Point(Edge,1,B),Point(Edge,-1,B),Steel,Forward*Side);
+            K.Pipe(Point(I,Side,3),Point(I+1,Side,3),.084*Size,
+                I==2?Accent:Chrome,5,Surface,-1,false);
+        }
+        // Recessed cabin lights, separated by structural mullions.
+        for(int I=-4;I<=3;++I)
+        {
+            const V P=V(I*1.63-.93,Side*3.47,.84)*Size;
+            K.Box(P,V(1.33,.142,.694)*Size,(I+Id)%4?Paint(0xffcd86,1,.47):Carbon);
+            K.Box(P+Forward*(.775*Size),V(.116,.17,1.17)*Size,Chrome);
+        }
+        const V Root(3.82,Side*2.85,.19), Leading(-2.51,Side*7.48,-.47);
+        const V Back(-10.23,Side*7.05,-.36), Inner(-8.98,Side*2.58,.22);
+        for(int D : {-1,1})
+        {
+            const V Lift=Up*(D*.21);
+            K.Panel(Surface,(Root+Lift)*Size,(Leading+Lift)*Size,(Back+Lift)*Size,
+                (Inner+Lift)*Size,D>0?Ceramic:Steel,Up*D);
+        }
+        K.Pipe(Root*Size,Leading*Size,.219*Size,Chrome,6);
+        K.Pipe(Back*Size,Inner*Size,.218*Size,Carbon,6);
+        // Long, underslung lift pods with a stepped collar and running lights.
+        const V Pod=V(-6.43,Side*7.04,-.34)*Size;
+        const V X=Forward*Size;
+        K.Pipe(Pod-X*5.2,Pod+X*3.22,1.13*Size,Ceramic,10,Surface,1.31*Size);
+        K.Pipe(Pod+X*3.21,Pod+X*5.74,1.31*Size,LiveryBand,10,Surface,.67*Size);
+        K.Pipe(Pod+X*5.74,Pod+X*5.82,.57*Size,Glow,8);
+        K.Pipe(Pod-X*5.2,Pod-X*6.08,1.23*Size,Carbon,10,Surface,.88*Size);
+        K.Pipe(Pod-X*6.08,Pod-X*6.35,.78*Size,Accent,10,Surface,.702*Size);
+        K.Pipe(Pod-X*6.35,Pod-X*9.17,.69*Size,Paint(0x79ecfd,1,.24),8,Veil,.22*Size,false);
+        K.Pipe(Pod+Out*1.24*Size-X*3.68,Pod+Out*1.28*Size+X*2.68,.125*Size,Signal,5);
+        const V Lower=Pod+Up*(.55*Size)-X*3.8;
+        const V Upper=Lower+V(-2.94,Side*1.51,LongHaul?4.13:2.91)*Size;
+        for(int D : {-1,1})
+            K.Panel(Surface,Lower-X,Lower+X*4.12,Upper+X*1.24,Upper-X*.61,LiveryBand,Out*D);
+        K.Pipe(Upper-X*.63,Upper+X*1.26,.152*Size,Signal,6);
+        K.Pipe(V(-8.36,Side*1.42,-1.77)*Size,V(6.6,Side*1.42,-1.86)*Size,.18*Size,Accent,6);
+        K.Orb(V(14.86,Side*1.54,-.061)*Size,V(.68,.42,.29)*Size,Glow,Surface,8,4);
+    }
+    if(LongHaul)
+    {
+        K.Orb(V(-2.35,0,3.02)*Size,V(7.21,2.31,.91)*Size,Carbon,Glass,14,6);
+        K.Orb(V(-3.04,0,3.37)*Size,V(6.44,2.19,.67)*Size,Ceramic,Surface,14,5);
+    }
+}
+
 static void Shuttle(FKit& K, int32 Biome, int32 Id)
 {
     const FPalette L=Livery(Biome);
@@ -2461,11 +2637,12 @@ void AApogeeWorld::Build(int32 Biome)
         State.Fixed.Add(State.Stars);
     }
     for (int32 I=0; I<NumPorts; ++I) State.Station(this,I,TerrainMaterials);
-    const int32 Count=Biome==Meridian?18:Biome==Pelagos?9:Biome==Caldera?6:3;
+    const int32 Count=Biome==Meridian?11:Biome==Pelagos?9:Biome==Caldera?6:3;
     for (int32 I=0; I<Count; ++I)
     {
         FKit K(V(0,0,0));
         if (Biome==Pelagos) Shoal(K,I);
+        else if (Biome==Meridian) MeridianLiner(K,I);
         else Shuttle(K,Biome,I);
         auto* Item=Upload(this,K,TerrainMaterials,false);
         State.Fixed.Add(Item);
@@ -2580,11 +2757,18 @@ void AApogeeWorld::Stream(FVector Location,float Seconds)
         // golden-ratio offset so the two directions never form a single clump.
         const int32 LaneId=(I/2)%3;
         const double Speed=Wet?3.1+LaneId*.69:31+LaneId*10.2;
-        const double Run=(Wet?102:218)+I*1045.7135+D*Seconds*Speed;
+        const double Run=(Wet?102:State.Biome==Meridian?166:218)+I*1045.7135+D*Seconds*Speed;
         const double U=Run-std::floor((Run-P.X+846)/1692)*1692;
         const double Sway=std::sin(Seconds*.31+I*2.13);
         double Lane=Channel(U)+D*(Wet?17+LaneId*7:21+LaneId*6)+Sway*(Wet?7:3);
         double Z=(Wet?17:31)+LaneId*(Wet?11:12)+Sway*(Wet?4:2);
+        if (State.Biome==Meridian)
+        {
+            // Above the moving tram and below the second viaduct. The
+            // middle of the approach stays clear even at maximum bank.
+            Lane=Channel(U)+D*(18.1+LaneId*3.14)+Sway*1.62;
+            Z=36.4+LaneId*7.83+Sway*1.21;
+        }
         if (State.Biome==Caldera)
         {
             // Fly through the collector aperture with room for both lanes.

@@ -1,3 +1,4 @@
+import { pursuit } from "./pursuit.js";
 import { explore } from "./explore.js";
 import { rotate, ease } from "../lib/handling.js";
 import * as T from "three";
@@ -109,13 +110,29 @@ function markers(scene, points, height) {
 }
 export function course(scene, module, options, hooks) {
   const { save, read, planet, notify, crash, finished, signal } = hooks;
-  const terrain = module.buildSurface(scene, 7235);
+  const terrain = module.buildSurface(scene, 7235, {
+    night: !!(hooks.night || hooks.pursuit),
+  });
   const gates = terrain.points.map((v) => new V(...v)),
     g = markers(scene, gates, terrain.height);
   const world = explore(scene, terrain, options, hooks);
   let racing = false;
   g.visible(false);
+  let chase;
+  function startChase() {
+    chase ??= pursuit(scene, terrain, module.channel, hooks, options, spec);
+    chasing = racing = true;
+    world.visible(false);
+    g.visible(false);
+    chase.start();
+  }
+  let chasing = false;
+  function endChase() {
+    chasing = false;
+    chase?.hide();
+  }
   function trial() {
+    endChase();
     racing = true;
     world.visible(false);
     g.visible(true);
@@ -176,11 +193,14 @@ export function course(scene, module, options, hooks) {
   }
   function freeFlight() {
     if (!racing) return;
+    if (chasing) world.resumeAt(chase.p);
+    endChase();
     racing = false;
     g.visible(false);
     world.visible(true);
   }
   function launch() {
+    if (chasing) return;
     if (!racing) return world.descend();
     if (state === "ready") {
       recover();
@@ -189,6 +209,7 @@ export function course(scene, module, options, hooks) {
     } else if (state === "landed") freeFlight();
   }
   function step(dt, time, control, help, others) {
+    if (chasing) return chase.step(dt, time, control, help);
     if (!racing) return world.step(dt, time, control, help, others);
     terrain.update(pos, time);
     g.update(n, time);
@@ -328,8 +349,10 @@ export function course(scene, module, options, hooks) {
       age,
     };
   }
+  if (hooks.pursuit) startChase();
   return {
     step,
+    startChase,
     trial,
     world,
     ground: (x, z) => (racing ? terrain.height(x, z) : world.ground(x, z)),
@@ -337,6 +360,7 @@ export function course(scene, module, options, hooks) {
     launch,
     freeFlight,
     dispose() {
+      chase?.dispose();
       world.dispose();
       g.dispose();
       terrain.dispose?.();

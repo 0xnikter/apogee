@@ -8,9 +8,15 @@ A browser spaceflight game in English, built with Three.js, WebGL 2 and Web Audi
 
 ## Play now
 
-Select the ship name or use the arrows in the hangar. Try the [X-wing](https://apogee-sim.vercel.app/?craft=xwing), [Falcon](https://apogee-sim.vercel.app/?craft=falcon), [TIE](https://apogee-sim.vercel.app/?craft=tie) or [N-1](https://apogee-sim.vercel.app/?craft=n1). Kestrel, Vesper and Atlas offer custom paint. Choose a speed, shield or agility upgrade. **Play online** joins an open battle. Click the arena name for Earth orbit, Mars frontier or Lunar eclipse. If someone is already playing, the arena picker lists public rooms with the number of human pilots. **Friends → Create room** opens a private match and a link for friends. Guests can start instantly. **Sign in → Create a pilot** saves online XP and equipment across browsers. There is no email recovery.
+Select the ship name or use the arrows in the hangar. Try the [X-wing](https://apogee-sim.vercel.app/?craft=xwing), [Falcon](https://apogee-sim.vercel.app/?craft=falcon), [TIE](https://apogee-sim.vercel.app/?craft=tie) or [N-1](https://apogee-sim.vercel.app/?craft=n1). Kestrel, Vesper and Atlas offer custom paint. Choose a speed, shield or agility upgrade. **Play online** joins an open battle. The default arena is Meridian. Choose the arena name to switch to Earth orbit, Mars frontier or Lunar eclipse. If someone is already playing, the arena picker lists public rooms with the number of human pilots. **Friends → Create room** opens a private match and a link for friends. Guests can start instantly. **Sign in → Create a pilot** saves online XP and equipment across browsers. There is no email recovery.
 
-Up to eight pilots fly in each room. Labeled bots fill the field until five ships are flying and give way to new arrivals. Steer into range, hold fire and keep moving. The first to 10 eliminations or the leader after three minutes wins. Human kills earn 20 XP, bots 10 and winning 50. Every 100 XP advances a level. Bot practice works offline after the assets have loaded and awards no account XP. Collisions with the central station or another ship destroy your hull. A respawn gives two seconds of protection.
+Up to eight pilots fly in each room. Labeled bots fill the field until five ships are flying and give way to new arrivals. Steer into range, hold fire and keep moving. The first to 10 eliminations or the leader after three minutes wins. Human kills earn 20 XP, bots 10 and winning 50. Every 100 XP advances a level. Bot practice works offline after the assets have loaded and awards no account XP. Ships, towers and water are solid in Meridian. Towers block shots. Collisions with the station in orbit or another ship also destroy your hull. A respawn gives two seconds of protection.
+
+## Night chase
+
+[Start the browser pursuit](https://apogee-sim.vercel.app/?chase=1) from **Night chase**. Trace the courier through Skyline, Transit Row and Floodgate. Follow the altitude cues using **↑ ↓** or **E Q**. Keep the courier ahead and in view for nine seconds in each district. The stabilizer holds cruise speed. Use **W** to close the gap, **S** to drop back and **A D** to steer around traffic. The closer you fly, the faster the courier goes. A crash costs time and resets the current leg. Losing signal altogether ends the chase.
+
+**G** or **Assist** flies a guided pass. The game saves a personal best on this device for manual runs. Use **H** for a clean screen and **C** for cockpit view. Tap **Explore** or press **X** to leave the pursuit. [Night free roam](https://apogee-sim.vercel.app/?world=metro&night=1) has a separate pilot list from sunset Meridian. Pilot positions are shared. Each player runs their own courier challenge.
 
 ## Invite and record
 
@@ -22,7 +28,7 @@ These independent fan models use [film design references](Unreal/CREDITS.md#visu
 
 ## Live arena
 
-[Join or watch the public event](https://apogee-sim.vercel.app/?live=1) or choose **Arena → Live arena**. This optional, unranked Earth orbit room gives four humans the controls. Any open slots are filled with bots. **Watch only** lets you follow a pilot without joining the line. Use the arrow buttons or left and right keys to switch pilots. Watchers can join the queue at any time.
+[Join or watch the public event](https://apogee-sim.vercel.app/?live=1) or choose **Arena → Live arena**. This optional, unranked Meridian room gives four humans the controls. Any open slots are filled with bots. **Watch only** lets you follow a pilot without joining the line. Use the arrow buttons or left and right keys to switch pilots. Watchers can join the queue at any time.
 
 When all four seats are taken, **Join queue** shows your position and the number waiting. Keep the tab visible. Pilot controls become available automatically when a seat opens. The server promotes the next pilot on exit or after 14 seconds without a heartbeat. At each new round, pilots with the longest continuous turns move to the back as needed. One account or guest ID has a single position. A new play tab takes over that position. Queue entries and game state use one private, transient event row. Regular matches, ranked XP and free roam are separate.
 
@@ -118,7 +124,7 @@ Open http://127.0.0.1:8412/ for local play. This preview keeps network features 
 * `src/models.js` and `src/interiors.js` build the spacecraft and traversable modules.
 * `src/network.js` handles presence and synchronization. `api/sync.js` is the Vercel endpoint. Keep database credentials on the server.
 * `docs/` contains the deployable static build. Rebuild and commit it after changing the JavaScript. GitHub Pages serves the main branch from this directory.
-* `db/001.sql` initializes the schema once on an empty installation. Apply 002 through 005 in order. Give the runtime role schema usage, select/insert/update on pilots, accounts and race_scores, and select/insert/update/delete on worlds, sessions, login_limits and matches. Set DATABASE_URL as a sensitive production variable on Vercel. Forks must configure their own allowed origin and API address.
+* `db/001.sql` initializes the schema once on an empty installation. Apply 002 through 006 in order. Give the runtime role schema usage, select/insert/update on pilots, accounts and race_scores, and select/insert/update/delete on worlds, sessions, login_limits and matches. Set DATABASE_URL as a sensitive production variable on Vercel. Forks must configure their own allowed origin and API address.
 
 Run `node --test --test-concurrency=1 tests/*.mjs` for physics and match logic. Its integration test requires a disposable local PostgreSQL database called apogee_match_test and the APOGEE_TEST_DATABASE environment variable. Use the migrations above first.
 

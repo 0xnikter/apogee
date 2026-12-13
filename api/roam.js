@@ -17,7 +17,7 @@ pool.on("error", () => {});
 attachDatabasePool(pool);
 
 const origin = "https://0xnikter.github.io";
-const worlds = new Set(["metro", "dust", "tide"]);
+const worlds = new Set(["metro", "dust", "tide", "night"]);
 const TTL = 4500;
 const clamp = (v, n) => (Number.isFinite(v) ? Math.max(-n, Math.min(n, v)) : 0);
 const round = (n) => Math.round(n * 100) / 100;
@@ -35,7 +35,7 @@ const valid = (p) =>
   [p?.x, p?.y, p?.z].every((n) => Number.isFinite(n) && Math.abs(n) <= 5e6);
 
 // The @ prefix cannot be generated or joined by the arena. Only this endpoint
-// reads these three rows. Empty membership also excludes them from matchmaking.
+// reads these world rows. Empty membership also excludes them from matchmaking.
 // A single atomic upsert serializes simultaneous publishers. Expire old samples
 // inside the same statement so room data stays bounded even if clients vanish.
 const exchange = `

@@ -50,6 +50,7 @@ import { flight } from "./pilot.js";
 const $ = (id) => document.getElementById(id),
   ic = (icon) => createElement(icon).outerHTML;
 const sectors = {
+  metro: "Meridian",
   orbit: "Earth orbit",
   mars: "Mars frontier",
   eclipse: "Lunar eclipse",
@@ -154,7 +155,7 @@ export function createBridge({
     gear = configOf(read("gear", { ship: 0, skin: 3 })),
     sector = Object.hasOwn(sectors, params.get("sector"))
       ? params.get("sector")
-      : "orbit",
+      : "metro",
     invite = code,
     dirty = false,
     saveTimer;
@@ -339,7 +340,10 @@ export function createBridge({
       button.setAttribute("aria-pressed", gear.tune === button.dataset.tune);
     for (const button of entry.querySelectorAll("[data-paint]"))
       button.setAttribute("aria-pressed", gear.color === button.dataset.paint);
-    label("sectorName", sectors[sector]);
+    label(
+      "sectorName",
+      sector === "metro" ? "Meridian · City battle" : sectors[sector],
+    );
     label("joinLabel", invite ? "Join " + invite : "Play online");
     $("sectorBtn").disabled = !!invite;
     $("inviteCancel").hidden = !invite;
@@ -380,8 +384,17 @@ export function createBridge({
     <div id="boarding">
       <div id="destination"><button id="sectorBtn">${ic(Map)}<span id="sectorName"></span>${ic(ChevronDown)}</button><button id="inviteCancel">Cancel invite</button><small>3 min · 10 kills</small></div>
       <div class="combatCta"><button id="quick"><span id="joinLabel"></span> ${ic(ArrowRight)}</button><button id="party" aria-label="Play with friends">${ic(UsersRound)} Friends</button></div>
-      <div class="underCta"><button id="training">${ic(Target)} Bot practice</button><button id="freeMode">${ic(Globe2)} Free roam</button><button id="recaps" hidden>Highlights</button></div>
+      <div class="underCta"><button id="training">${ic(Target)} Bot practice</button><button id="nightChase">${ic(Radio)} Night chase</button><button id="recaps" hidden>Highlights</button></div>
     </div>
+    <nav id="worldRail" aria-label="Explore worlds">
+    <strong>Free roam</strong>
+    ${Object.entries(planets)
+      .map(
+        ([v, [n]]) =>
+          `<button data-visit="${v}" style="--still:url(assets/${v}-fly.jpg)"><span>${n}</span><small>${{ metro: "Skyline", dust: "Hoverbikes", tide: "Underwater" }[v]}</small></button>`,
+      )
+      .join("")}
+    </nav>
     <button id="cinema" title="Cinematic mode (H)">${ic(ScanLine)}<span>Cinema</span></button>
     <a class="made" href="https://x.com/0xnick__" target="_blank" rel="noopener noreferrer">@0xnick__</a>
     `;
@@ -400,10 +413,12 @@ export function createBridge({
     on("account", () => accountPanel());
     on("quick", () => start(invite || ""));
     on("training", () => start("SOLO"));
-    on("freeMode", worldMenu);
+    on("nightChase", () => start("CHASE", "metro"));
     on("party", friends);
     on("sectorBtn", chooseArena);
     on("cinema", cinema);
+    for (const button of entry.querySelectorAll("[data-visit]"))
+      button.onclick = () => start("SURFACE", button.dataset.visit);
     on("inviteCancel", clearInvite);
     for (const b of entry.querySelectorAll("[data-paint]"))
       b.onclick = () => {
@@ -428,7 +443,7 @@ export function createBridge({
   function eventLobby() {
     modal(
       "Live arena",
-      `<div class="passport"><div class="liveBanner"><small>EARTH ORBIT</small><strong id="slots">Connecting…</strong><span id="lineSize"></span></div>
+      `<div class="passport"><div class="liveBanner"><small>MERIDIAN HARBOR</small><strong id="slots">Connecting…</strong><span id="lineSize"></span></div>
       <p>Four pilots fly at a time. When it’s full, watch a pilot while you wait. Seats rotate after each round. Bots fill empty seats. Unranked.</p>
       <label id="eventChoice">Ship ${fleetSelect("eventHull")}</label>
       <button class="primary" id="livePlay">${ic(UsersRound)}<span id="startLive">Join arena</span></button>
@@ -495,7 +510,7 @@ export function createBridge({
       `<div class="cards">${Object.entries(sectors)
         .map(
           ([v, n]) =>
-            `<button data-area="${v}" class="${v === sector ? "selected" : ""}" style="--bg:url(assets/${v === "orbit" ? "earth_daymap" : v === "mars" ? "mars" : "moon"}.webp)"><span><small id="live-${v}">Free for all</small><strong>${n}</strong></span>${ic(ChevronRight)}</button>`,
+            `<button data-area="${v}" class="${v === sector ? "selected" : ""}" style="--bg:url(assets/${v === "metro" ? "harbor.jpg" : v === "orbit" ? "earth_daymap.webp" : v === "mars" ? "mars.webp" : "moon.webp"})"><span><small id="live-${v}">Free for all</small><strong>${n}</strong></span>${ic(ChevronRight)}</button>`,
         )
         .join(
           "",
@@ -560,17 +575,21 @@ export function createBridge({
       `<div class="cards worlds">${Object.entries(planets)
         .map(
           ([id, [name, tag]]) =>
-            `<button data-world="${id}" style="--bg:url(assets/${id}.jpg)"><span><small>${tag}</small><strong>${name}</strong></span>${ic(ChevronRight)}</button>`,
+            `<button data-world="${id}" style="--bg:url(assets/${id}-fly.jpg)"><span><small>${tag}</small><strong>${name}</strong></span>${ic(ChevronRight)}</button>`,
         )
         .join(
           "",
-        )}</div><p>Meet pilots, land and explore on foot. Choose a contract or start a time trial.</p><button class="option" id="daily">${ic(Timer)} Helix Run ${ic(ChevronRight)}</button><button class="option" id="goArena">${ic(Swords)} Orbital arena ${ic(ChevronRight)}</button><button class="option" id="goNav">${ic(Orbit)} Solar system ${ic(ChevronRight)}</button>`,
+        )}</div><p>Meet pilots, land and explore on foot. Choose a contract or start a time trial.</p><button class="option" id="worldChase">${ic(Radio)} Night chase · Meridian ${ic(ChevronRight)}</button><button class="option" id="daily">${ic(Timer)} Helix Run ${ic(ChevronRight)}</button><button class="option" id="goArena">${ic(Swords)} Battle arenas ${ic(ChevronRight)}</button><button class="option" id="goNav">${ic(Orbit)} Solar system ${ic(ChevronRight)}</button>`,
     );
     for (const b of dialog.querySelectorAll("[data-world]"))
       b.onclick = () => {
         if (!mode) legacyHome();
         start("SURFACE", b.dataset.world);
       };
+    on("worldChase", () => {
+      if (!mode) legacyHome();
+      start("CHASE", "metro");
+    });
     on("daily", () => {
       close();
       if (mode && mode !== "lobby") lobby();
@@ -664,10 +683,16 @@ export function createBridge({
             });
       if (serial !== stamp) return;
       if (first) sector = first.sector;
+      const cityModule =
+        first?.sector === "metro" ? await import("./surfaces/metro.js") : null;
+      if (serial !== stamp) return;
       if (invite) clearInvite();
       prepare(surface ? "surface" : "battle");
       sound("jump");
       run = flight({
+        pursuit: room === "CHASE",
+        night: room === "CHASE" || room === "NIGHT",
+        cityModule,
         reel,
         system,
         entry,
@@ -803,9 +828,9 @@ export function createBridge({
   function frame(dt) {
     time += dt;
     if (mode === "lobby") {
-      show.frame(gear, time, sector);
+      const hangar = show.frame(gear, time, sector);
       renderer.clear();
-      renderer.render(system.scene, system.camera);
+      renderer.render(hangar, system.camera);
     } else if (run) run.frame(dt, time);
     audio(
       prefs.on && !document.hidden,
@@ -817,8 +842,14 @@ export function createBridge({
   lobby();
   loadProfile();
   if (params.get("live") === "1") eventLobby();
+  else if (params.get("chase") === "1") start("CHASE", "metro");
   else if (Object.hasOwn(planets, params.get("world")))
-    start("SURFACE", params.get("world"));
+    start(
+      params.get("world") === "metro" && params.get("night") === "1"
+        ? "NIGHT"
+        : "SURFACE",
+      params.get("world"),
+    );
   return {
     frame,
     lobby,

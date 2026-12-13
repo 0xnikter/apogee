@@ -329,6 +329,20 @@ test(
     await ask({ op: "join", pilot: "x" }, 400);
     await join(1, { room: "bad code" }, 400);
     await join(1, { session: "f".repeat(64) }, 401);
+    const quay = await join(0, { sector: "metro", ship: 2, skin: 4 });
+    const second = await join(1, { sector: "metro", ship: 1, skin: 5 });
+    assert.equal(quay.sector, "metro");
+    assert.equal(quay.room, second.room);
+    assert.ok(second.players.every((q) => q.sector === "metro"));
+    assert.deepEqual(
+      second.players
+        .filter((p) => !p.bot)
+        .map((p) => p.skin)
+        .sort(),
+      [4, 5],
+    );
+    for (const n of [0, 1])
+      await ask({ op: "leave", pilot: ids[n], room: quay.room });
     const publicRoom = await Promise.all(
       ids.slice(0, 8).map((_, i) => join(i, { sector: "mars", ship: 1 })),
     );

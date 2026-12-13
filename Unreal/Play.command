@@ -28,7 +28,7 @@ case "${1:-}" in
     import) exit;;
     editor) exec "$APP" "$PROJECT";;
     package) exec bash "$UE_ROOT/Engine/Build/BatchFiles/RunUAT.sh" BuildCookRun -project="$PROJECT" -platform=Mac -clientconfig=Shipping -noP4 -skipbuildeditor -build -cook -stage -pak -package -archive -archivedirectory="$PWD/Release" -unattended;;
-    host) shift; exec "$APP" "$PROJECT" "/Engine/Maps/Entry?listen?Battle=1?Sector=3" -game -windowed -ResX=1440 -ResY=900 "$@";;
+    host) shift; exec "$APP" "$PROJECT" "/Engine/Maps/Entry?listen?Battle=1?Sector=1" -game -windowed -ResX=1440 -ResY=900 "$@";;
     join) shift; exec "$APP" "$PROJECT" "${1:?Supply the host address}" -game -windowed -ResX=1440 -ResY=900;;
     *) exec "$APP" "$PROJECT" -game -windowed -ResX=1440 -ResY=900 "$@";;
 esac

@@ -1,4 +1,7 @@
+import { towers as harborBlocks } from "../../lib/harbor.js";
+import { airways } from "./traffic.js";
 import * as T from "three";
+import { createCanal, oceanVert, oceanFrag } from "./metroWater.js";
 
 // The shipping channel is also the racing line. City blocks are indexed in
 // channel space, then shifted laterally at the center of each block row.
@@ -23,9 +26,9 @@ const street = 57,
   count = 5,
   block = street * count,
   radius = 2;
-const sunAxis = new T.Vector3(-0.052, 0.217, -1).normalize();
+const sunAxis = new T.Vector3(-0.081, 0.251, -1).normalize();
 const clamp = (t) => Math.max(0, Math.min(1, t));
-function channel(z) {
+export function channel(z) {
   let x = 0,
     prev = 0;
   for (const [cx, , cz] of route) {
@@ -49,45 +52,78 @@ function textile(w, h, draw) {
   t.anisotropy = 4;
   return t;
 }
-// Each channel has a physical meaning. R is glass coverage, G is warm
-// interior light, B separates painted mullions, chrome and unlit spandrels.
+// RGB carries transmission, interior luminance and the darkness of fittings.
+// Keep the window grid analytic so it stays sharp even close to the glass.
 function curtain(seed) {
   return textile(1024, 1024, (g) => {
     const rand = sequence(seed);
-    const fill = (r, b, c, x, y, w, h) => {
-      g.fillStyle = "rgb(" + (r | 0) + "," + (b | 0) + "," + (c | 0) + ")";
+    const rect = (red, green, blue, x, y, w, h) => {
+      g.fillStyle =
+        "rgb(" + (red | 0) + "," + (green | 0) + "," + (blue | 0) + ")";
       g.fillRect(x, y, w, h);
     };
-    fill(0, 0, 33, 0, 0, 1024, 1024);
-    for (let y = 0; y < 1024; y += 64) {
-      const on = rand() > 0.42;
-      let energy = 0;
-      for (let x = 0; x < 1024; x += 32) {
-        if (x === 0 || rand() > 0.68)
-          energy = on && rand() > 0.5 ? 47 + rand() * 185 : 0;
-        const r = 130 + rand() * 117;
-        fill(0, 0, 160, x, y, 32, 1);
-        fill(0, 0, 81, x, y + 3, 32, 5);
-        fill(16, 0, 115, x, y + 10, 32, 7);
-        fill(r, 0, 20, x + 1, y + 18, 29, 43);
-        const power = energy * (0.82 + 0.18 * rand());
-        const base = 20 + Math.floor(rand() * 20);
-        const top = rand() > 0.67 ? 26 + Math.round(rand() * 18) : 19;
-        fill(r * 0.93, power, base, x + 1, y + top, 29, 59 - top);
-        fill(253, power * 1.35, 120, x + 4, y + top, 23, 2);
-        fill(r, power * 0.78, base, x + 1, y + 37, 29, 22);
-        if (rand() > 0.51)
-          fill(
-            36,
-            power * 0.13,
-            44,
-            x + rand() * 17,
-            y + 43,
-            7 + rand() * 10,
-            16,
-          );
-        if (rand() > 0.7) fill(11, 0, 122, x + 14, y + 16, 2, 47);
-        fill(0, 0, 133, x + 30, y + 1, 1, 62);
+    for (let row = 0; row < 16; row++) {
+      const occupied = rand() > 0.21;
+      let energy = 0,
+        paint = 0;
+      for (let col = 0; col < 16; col++) {
+        const x = col * 64,
+          y = row * 64;
+        if (!col || rand() > 0.69) {
+          energy =
+            occupied && rand() > 0.55 ? 98 + rand() * 138 : 8 + rand() * 20;
+          paint = 96 + rand() * 117;
+        }
+        // Recesses, back wall, indirect ceiling light, baseboard.
+        const power = energy * (0.74 + 0.26 * rand());
+        rect(paint, power * 0.46, 22, x, y, 64, 64);
+        rect(paint, power * 0.88, 47, x + 3, y + 10, 58, 39);
+        rect(paint, power * 0.58, 114, x, y + 47, 64, 17);
+        rect(paint, power * 0.22, 135, x, y + 47, 64, 3);
+        rect(212, power * 1.6, 6, x + 6, y + 5, 52, 3);
+        rect(paint, power * 0.7, 92, x + 8, y + 13, 22, 17);
+        rect(paint, power * 0.51, 74, x + 10, y + 15, 18, 13);
+        const desk = rand() > 0.52;
+        if (!desk && rand() > 0.4) {
+          const left = rand() * 37;
+          rect(96, power * 0.23, 142, x + left, y + 18, 24, 29);
+          for (let k = 0; k < 4; k++) {
+            const size = 5 + rand() * 12;
+            rect(48, power * 0.57, 98, x + left + 1, y + 20 + k * 6, size, 4);
+            rect(
+              31,
+              power * 0.44,
+              142,
+              x + left + size + 2,
+              y + 20 + k * 6,
+              20 - size,
+              4,
+            );
+          }
+        }
+        if (desk) {
+          // Desk banks and equipment in silhouette against the far wall.
+          const left = 4 + rand() * 13;
+          rect(32, power * 0.12, 191, x + left, y + 38, 43, 3);
+          rect(22, power * 0.09, 154, x + left + 1, y + 41, 2, 9);
+          rect(22, power * 0.09, 154, x + left + 38, y + 41, 2, 9);
+          rect(67, power * 0.1, 207, x + left + 10, y + 28, 17, 8);
+          rect(62, power * 0.12, 179, x + left + 17, y + 36, 3, 3);
+          if (rand() > 0.36)
+            rect(18, power * 0.1, 210, x + left + 27, y + 34, 8, 12);
+        }
+        // Vary the blind height by room and bank, never by animation time.
+        if (rand() > 0.62) {
+          const drop = 8 + Math.floor(rand() * 46);
+          rect(149, power * 0.57, 143, x, y, 64, drop);
+          for (let offset = 2; offset < drop; offset += 3)
+            rect(172, power * 0.85, 106, x, y + offset, 64, 1);
+        }
+        if (rand() > 0.66) {
+          const width = 7 + rand() * 14;
+          rect(78, power * 0.22, 194, x + 64 - width, y, width, 58);
+          rect(106, power * 0.72, 126, x + 64 - width, y, 2, 59);
+        }
       }
     }
   });
@@ -162,31 +198,43 @@ function horizon(seed) {
   });
 }
 const atmosphere = `
- uniform float tick;
+ uniform float tick, night;
  uniform vec3 sunlight;
  uniform sampler2D noiseMap;
+ uniform sampler2D distant;
  float grain(vec2 x){return texture2D(noiseMap,x).r;}
  vec3 western(vec3 d){
   float t=clamp(d.y,0.,1.);
-  float face=max(0.,dot(d,sunlight));
-  vec3 c=mix(vec3(.83,.56,.59),vec3(.29,.375,.63),smoothstep(.0,.48,t));
-  c=mix(c,vec3(.06,.12,.29),smoothstep(.34,.95,t));
-  c=mix(c,vec3(.256,.28,.435),smoothstep(.0,.32,-d.y));
-  c+=vec3(.21,.105,.017)*pow(face,4.);
-  c=mix(c,vec3(1.,.616,.303),pow(face,15.)*.79);
-  c+=vec3(.334,.295,.176)*pow(face,83.);
-  c+=vec3(.14,.155,.33)*pow(face,550.);
+  if(night>.5) {
+    vec3 blue=mix(vec3(.073,.166,.237),vec3(.012,.026,.067),smoothstep(.0,.56,t));
+    return blue+vec3(.116,.055,.04)*pow(max(0.,dot(d,sunlight)),8.);
+  }
+  float face=clamp(dot(d,sunlight),0.,1.);
+  vec3 c=mix(vec3(.868,.572,.459),vec3(.368,.459,.667),smoothstep(.0,.47,t));
+  c=mix(c,vec3(.057,.142,.31),smoothstep(.32,.94,t));
+  c=mix(c,vec3(.143,.222,.327),smoothstep(.0,.37,-d.y));
+  c+=vec3(.162,.069,.021)*pow(face,4.);
+  c=mix(c,vec3(1.,.632,.349),pow(face,20.)*.77);
+  c+=vec3(.28,.225,.165)*pow(face,106.);
+  c+=vec3(.23,.236,.249)*pow(face,810.);
   return c;
  }
- uniform sampler2D distant;
  vec3 skyColor(vec3 d){
-  float face=max(0.,dot(d,sunlight));
+  float face=clamp(dot(d,sunlight),0.,1.);
   vec3 c=western(d);
-  // A pale, partly lit moon is visible above the eastern roofs in free flight.
+  if(night>.5){
+   vec2 atlas=vec2(atan(d.x,-d.z)/6.2831853+.5,clamp(d.y*2.88,.005,.995));
+   float ridge=texture2D(distant,atlas).r;
+   float glow=pow(max(0.,dot(d,sunlight)),41.);
+   c+=vec3(.073,.197,.27)*glow;
+   c+=vec3(.09,.124,.154)*grain(d.xz/(abs(d.y)+.21)*.25+tick*.00081)*smoothstep(.01,.19,d.y);
+   c=mix(c,vec3(.059,.129,.19),.73*ridge);
+   return c;
+  }
   vec3 moon=normalize(vec3(.865,.634,-.293));
   float incidence=dot(moon,d);
-  if(incidence>.969){
-    vec3 radial=(d-incidence*moon)/.159;
+  if(incidence>.986){
+    vec3 radial=(d-incidence*moon)/.113;
     float rr=dot(radial,radial);
     if(rr<1.){
       vec3 normal=radial-moon*sqrt(max(.001,1.-rr));
@@ -195,31 +243,43 @@ const atmosphere = `
       float rock=.45*grain(uv)+.32*grain(uv*2.7)+.22*grain(uv*8.);
       vec3 disk=vec3(.236,.292,.534)+vec3(.956,.752,.634)*sqrt(phase)*(.546+.417*rock);
       disk+=vec3(.25,.189,.119)*pow(rr,12.);
-      c=mix(c,disk,(1.-smoothstep(.988,1.,rr))*.77);
+      c=mix(c,disk,(1.-smoothstep(.967,1.,rr))*.66);
     }
   }
-  vec2 u=d.xz/(max(.0,d.y)+.062)*.037+vec2(.0018*tick,0.);
-  u.y*=1.87;
-  float n=.44*grain(u)+.27*grain(u*2.35)+.17*grain(u*5.36)+.08*grain(u*11.87)+.04*grain(u*25.39);
-  float thickness=smoothstep(.415,.674,n)*smoothstep(.047,.208,d.y);
-  vec3 rim=mix(vec3(.36,.347,.57),vec3(1.,.597,.397),pow(face,4.));
-  rim+=vec3(.16,.109,.081)*(1.-smoothstep(.474,.638,n));
-  c=mix(c,rim,thickness*.76);
-  c+=vec3(.94,.89,.53)*smoothstep(.99944,.99952,face);
-  vec2 h=vec2(atan(d.x,-d.z)/6.2831853+.5,clamp(d.y*2.66,.005,.995));
-  float silhouettes=texture2D(distant,h).r;
-  vec3 fog=mix(vec3(.32,.33,.51),vec3(.76,.377,.32),pow(face,10.));
-  c=mix(c,fog,.56*silhouettes*(1.-smoothstep(.012,.139,-d.y)));
+
+  // Two cloud decks shear across the sun. Feathering the undersides keeps
+  // a soft sky reflection at grazing angles without a flat orange ceiling.
+  vec2 u=d.xz/(max(.0,d.y)+.07)*vec2(.012,.036)+vec2(.00039*tick,.00013*tick);
+  float veil=grain(.74*u);
+  vec2 v=u+vec2(.003,.005)*veil;
+  float n=.46*grain(v)+.27*grain(v*2.21)+.16*grain(v*4.62)+.077*grain(v*9.67)+.033*grain(v*21.35);
+  float thickness=smoothstep(.467,.67,n)*smoothstep(.006,.207,d.y);
+  vec3 underside=mix(vec3(.339,.349,.542),vec3(.94,.514,.297),pow(face,5.));
+  float edge=smoothstep(.451,.536,n)*(1.-smoothstep(.526,.68,n));
+  underside+=vec3(.192,.152,.113)*edge;
+  c=mix(c,underside,thickness*(.57+.15*veil));
+  c+=vec3(.066,.044,.032)*edge;
+  c+=vec3(.92,.878,.689)*smoothstep(.99954,.99963,face);
+  c+=vec3(.32,.21,.13)*pow(face,2190.);
+  vec2 h=vec2(atan(d.x,-d.z)/6.2831853+.5,clamp(d.y*2.88,.005,.995));
+  float skyline=texture2D(distant,h).r;
+  vec3 fog=mix(vec3(.273,.31,.454),vec3(.726,.381,.237),pow(face,10.));
+  c=mix(c,fog,.64*skyline*(1.-smoothstep(.002,.034,-d.y)));
   return c;
  }
  vec3 haze(vec3 c,vec3 d,float distanceToEye,float y){
-  float f=max(0.,dot(d,sunlight));
-  float mist=1.-exp(-distanceToEye*.0035*exp(-max(0.,y-14.)*.005));
-  vec3 smog=mix(vec3(.365,.335,.516),vec3(.892,.55,.418),pow(f,6.));
-  smog+=vec3(.217,.19,.093)*pow(f,40.);
-  smog=mix(smog,western(d),smoothstep(54.,281.,y)*.8);
+  float f=clamp(dot(d,sunlight),0.,1.);
+  float mist=1.-exp(-distanceToEye*.00256*exp(-max(0.,y-13.)*.0057));
+  vec3 smog=mix(vec3(.317,.375,.511),vec3(.88,.546,.362),pow(f,7.));
+  smog+=vec3(.222,.189,.112)*pow(f,51.);
+  smog=mix(smog,western(d),smoothstep(66.,269.,y)*.8);
+  if(night>.5){
+    smog=mix(vec3(.068,.162,.232),vec3(.151,.29,.331),pow(f,6.));
+    smog+=vec3(.134,.021,.054)*(.5+.5*cos(cameraPosition.z*.011))*exp(-y*.022);
+    mist=1.-exp(-distanceToEye*.0032);
+  }
   c=mix(c,smog,mist);
-  if(distanceToEye>318.)c=mix(c,skyColor(d),smoothstep(318.,493.,distanceToEye));
+  if(distanceToEye>330.) c=mix(c,skyColor(d),smoothstep(330.,521.,distanceToEye));
   return c;
  }
 `;
@@ -359,7 +419,88 @@ const cityFrag =
  varying vec3 worldPos,wallNormal,info;
  varying vec2 tile;
  vec3 tint(float x){
-  return x<.22?vec3(.11,.874,1.):x<.49?vec3(1.,.345,.174):x<.74?vec3(1.,.763,.382):x<.88?vec3(.27,.46,1.):vec3(.97,.264,.571);
+  return x<.22?vec3(.27,.826,.918):x<.49?vec3(1.,.478,.254):x<.74?vec3(1.,.765,.43):x<.88?vec3(.362,.553,.93):vec3(.965,.354,.476);
+ }
+
+ // Analytic mullions stay stable at long range, even when a whole floor is
+ // subpixel. The footprint compensates for oblique views down the canal.
+ float seam(float q,float width,float footprint){
+  float x=abs(fract(q+.5)-.5);
+  float aa=max(.001,footprint*.63);
+  return (1.-smoothstep(max(0.,width-aa),width+aa,x))*min(1.,width*1.72/aa);
+ }
+ vec3 curtainWall(vec3 d,vec3 n,vec3 P,vec3 alloy,float code,float seed,float dist) {
+  vec3 along=normalize(vec3(n.z,0.,-n.x));
+  float eye=clamp(-dot(d,n),0.,1.);
+  vec2 bay=vec2(1.54+.81*seed,3.43+floor(seed*5.)*.164);
+  vec2 grid=tile/bay;
+  vec2 footprint=fwidth(grid);
+  float fine=1.-smoothstep(.24,1.31,max(footprint.x,footprint.y));
+  vec2 coords=grid+floor(vec2(seed,code)*16.);
+  vec2 uv=coords*.0625;
+  vec3 panel=texture2D(office,uv).rgb;
+  vec2 parallax=vec2(dot(d,along),d.y)*(.74/(.35+eye))/bay;
+  vec3 room=texture2D(office,(coords+parallax)*.0625).rgb;
+
+  // Each pane has a slightly different mounting angle. Skylight, sunset
+  // and a second facade reflected across the street move with the observer.
+  vec2 cell=floor(coords);
+  float bevel=grain((cell+.5)/256.)-.5;
+  vec3 normal=normalize(n+along*bevel*.017*fine+vec3(0.,(panel.r-.54)*.018,0.));
+  vec3 ray=reflect(d,normal);
+  float facing=clamp(dot(ray,sunlight),0.,1.);
+  vec3 sky=western(ray);
+  float reach=clamp((abs(n.x)>.75?61.:39.)/(dot(ray,n)+.18),14.,164.);
+  vec3 remote=P+ray*reach;
+  float across=dot(remote,along);
+  float ridge=grain(vec2((floor(across/38.)+.5)/256.,.416));
+  float crown=33.+120.*ridge;
+  float neighbor=1.-smoothstep(crown-1.6,crown+2.5,remote.y);
+  vec2 mirrored=vec2(across,remote.y)/vec2(31.,63.);
+  vec3 other=texture2D(office,mirrored).rgb;
+  vec3 skyline=vec3(.104,.173,.259)+vec3(.25,.22,.187)*(ridge*.44+other.g*.6);
+  skyline+=vec3(.34,.182,.087)*pow(facing,10.);
+  skyline+=vec3(.086,.098,.124)*other.r;
+  skyline*=.72+.28*smoothstep(-13.,54.,remote.y);
+  float transmission=clamp(.19+.55*panel.r,.21,.74);
+  vec3 exterior=mix(sky,skyline,neighbor*.81);
+  float fresnel=.31+.135*code+.521*pow(1.-eye,3.35);
+  vec3 glassTint=mix(vec3(.471,.752,.983),vec3(.948,.812,.697),smoothstep(.41,.89,seed));
+  vec3 reflected=exterior*mix(glassTint,vec3(1.),fresnel*.87);
+  reflected*=.69+.38*transmission;
+  reflected+=vec3(1.,.527,.226)*(.286*pow(facing,45.)+1.14*pow(facing,1379.))*(1.-.68*neighbor);
+
+  vec3 interior=mix(vec3(.048,.092,.146),vec3(.111,.148,.194),seed);
+  vec3 lamps=mix(vec3(1.,.685,.376),vec3(.653,.831,.988),step(.79,code));
+  interior+=lamps*(room.g*.87+panel.g*.19)*(.84+.16*seed);
+  interior*=1.-room.b*.44;
+  vec3 glass=mix(interior,reflected,clamp(fresnel+.13*transmission,.0,.96));
+  float rim=seam(grid.x-.042,.012,footprint.x);
+  float post=seam(grid.x,.026,footprint.x);
+  float slab=seam(grid.y,.067,footprint.y);
+  float sill=seam(grid.y-.087,.014,footprint.y);
+  float rib=seam(grid.x*.25,.017,footprint.x*.25);
+  float band=seam(grid.y*.166667,.016,footprint.y*.166667);
+  vec3 frame=alloy*(.63+.23*panel.r);
+  glass=mix(glass,frame,max(post,slab)*.91);
+  glass=mix(glass,alloy*1.17,max(rib,band)*.82);
+  glass+=vec3(.116,.127,.144)*rim*(1.-slab);
+  glass+=vec3(.201,.149,.124)*sill;
+  glass+=lamps*seam(grid.y*.166667-.019,.0031,footprint.y*.166667)*.29*step(.58,seed);
+  if(night>.5) {
+   // Groups of occupied suites, dark elevator cores and lit ceilings behind mullions.
+   float floorTint=grain((floor(coords*vec2(.24,1.))+.5)/256.);
+   float lit=step(.49,bevel+floorTint*.78);
+   vec3 tint=mix(vec3(1.,.684,.357),vec3(.682,.92,1.),step(.48,floorTint));
+   float panes=(1.-max(slab,post))*(1.-rib*.65);
+   vec3 rooms=vec3(.045,.091,.132)*(.52+.38*panel.r);
+   rooms+=tint*lit*panes*(.12+room.g*.84+.42*panel.g+.32*seam(grid.y-.81,.059,footprint.y))*(1.-.78*room.b);
+   float radiance=pow(max(0.,dot(ray,sunlight)),9.);
+   glass=rooms+(.14+.49*fresnel)*vec3(.061,.154,.219)*(.54+other.g+panel.r);
+   glass+=vec3(.102,.194,.23)*radiance;
+   glass+=vec3(.136,.225,.236)*sill*floorTint;
+  }
+  return glass;
  }
  void main(){
   vec3 dir=worldPos-cameraPosition;
@@ -369,86 +510,65 @@ const cityFrag =
   float y=abs(worldPos.y);
   float mode=info.x,code=info.y,r=info.z;
   vec3 neon=tint(code);
+  if(worldPos.y<0.) d.y=-d.y;
+  vec3 physical=vec3(worldPos.x,y,worldPos.z);
   float sun=clamp(dot(n,sunlight),0.,1.);
-  vec3 base=vec3(.104,.129,.207)+.088*r;
-  base+=vec3(.346,.164,.085)*sun*smoothstep(8.,85.,y);
-  vec2 chart=tile;
-  bool wet=worldPos.y<0.;
-  if(wet){
-   d.y=-d.y;
-   float delta=grain(worldPos.xz*.011+tick*.013);
-   chart+=vec2(delta-.5,0.)*4.;
-  }
+  float ambient=.63+.37*smoothstep(.06,74.,y);
+  vec3 base=mix(vec3(.112,.152,.211),vec3(.311,.296,.314),r);
+  base+=vec3(.496,.268,.122)*sun*(.31+.69*smoothstep(7.,76.,y));
+  base+=vec3(.069,.076,.085)*max(n.y,0.);
+  base*=ambient;
   vec3 c;
   if(mode<.5){
-   vec3 reflected=reflect(d,n);
-   vec2 st=chart/(vec2(61.,58.)*(.75+.46*r))+vec2(floor(r*8.)*.125,0.);
-   vec3 detail=texture2D(office,st).rgb;
-   float repeatCount=4.+floor(r*8.);
-   float strip=abs(fract(st.x*repeatCount)-.5);
-   float horizontal=abs(fract(st.y*2.)-.5);
-   float steel=smoothstep(.454,.486,strip);
-   float frame=smoothstep(.462,.479,horizontal);
-   float glint=pow(max(0.,dot(reflected,sunlight)),96.);
-   vec3 sky=western(reflected);
-   float wash=smoothstep(-.22,.65,reflected.y);
-   vec3 high=sky*(.28+wash*.38)*(1.-steel*.38);
-   high+=vec3(1.,.5,.24)*glint*(.42+.44*wash);
-   vec3 glass=base*(.54+detail.b*.67)+high*detail.r;
-   glass+=vec3(.064,.052,.04)*frame;
-   glass*=.65+.35*smoothstep(1.,64.,y);
-   glass+=mix(vec3(1.,.646,.388),vec3(.54,.779,1.),step(.58,r))*detail.g*(.68+code*.32);
-   c=mix(glass,base*1.25,steel*.68);
-   float accent=smoothstep(.482,.5,horizontal);
-   float line=smoothstep(.45,.5,strip);
-   c+=neon*accent*(.22+.35*step(.74,r));
-   c+=neon*line*step(.64,code)*.36;
+   c=curtainWall(d,n,physical,base,code,r,dist)*(.79+.21*ambient);
   }else if(mode<1.5){
-   vec3 p=texture2D(office,chart*.0214).rgb;
-   c=base*(.78+.21*n.y+p.b*.52)+.066*p.r;
-   c+=vec3(.032,.014,.017)*step(.81,fract(tile.y*.69));
+   // Weathered precast edging, expansion joints and louvred cladding.
+   vec2 local=tile*vec2(.242,.65);
+   vec2 footprint=fwidth(local);
+   float grout=max(seam(local.x,.014,footprint.x),seam(local.y,.018,footprint.y));
+   float grit=grain(tile*.036)+.52*grain(tile*.19);
+   float louvre=seam(tile.y*4.2,.15,fwidth(tile.y)*4.2);
+   c=base*(.896+.116*grit-.28*grout-.163*louvre*step(.57,r));
+   c+=vec3(.069,.105,.118)*pow(max(0.,1.-abs(dot(n,d))),3.);
+   c+=vec3(.047,.132,.14)*exp(-abs(y-2.95)*1.71);
+   if(n.y>.97 && y>19.){
+    // Roof-mounted solar strips and their brushed aluminium service gaps.
+    vec2 rooftop=physical.xz*vec2(.102,.157);
+    vec2 edge=fwidth(rooftop);
+    float aisle=max(seam(rooftop.x,.093,edge.x),seam(rooftop.y,.079,edge.y));
+    float join=max(seam(rooftop.x*5.,.04,edge.x*5.),seam(rooftop.y*5.,.037,edge.y*5.));
+    float fade=1.-smoothstep(.36,1.3,max(edge.x,edge.y));
+    vec3 plate=mix(vec3(.118,.182,.239),vec3(.223,.217,.289),r);
+    plate+=vec3(.726,.416,.177)*pow(max(0.,dot(reflect(d,n),sunlight)),55.);
+    c=mix(c,plate,(1.-aisle)*(.94-.41*join)*fade);
+   }
   }else if(mode<2.5){
-   c=neon*1.16+vec3(.246,.149,.153);
+   c=neon*.916+vec3(.223,.144,.123);
   }else if(mode<3.5){
    vec2 offset=vec2(mod(r,2.),3.-floor(r*.5));
-   float glow=texture2D(signage,(offset+chart)*vec2(.5,.25)).r;
-   c=base*.31+neon*(.174+.852*glow)+vec3(.29)*glow;
-   c*=.948+.052*sin(chart.y*168.+tick*6.);
+   float glow=texture2D(signage,(offset+tile)*vec2(.5,.25)).r;
+   c=base*.31+neon*(.136+.827*glow)+vec3(.253)*glow;
+  }else if(mode<4.5){
+   float pulse=pow(max(0.,sin(tick*2.97+r*13.)),12.);
+   c=neon*(.73+.33*pulse)+vec3(.42)*pulse;
   }else{
-   c=neon*1.07+vec3(.67)*smoothstep(.42,.92,sin(tick*4.+r*13.));
+   float edge=abs(tile.x-.5);
+   float leaves=.5+.5*cos((tile.y-edge*.47)*63.);
+   c=mix(vec3(.026,.079,.084),vec3(.278,.315,.142),(.36+.52*r)*(1.-edge)*(.72+.28*leaves));
+   c+=vec3(.21,.125,.043)*max(0.,dot(n,sunlight));
+  }
+  if(night>.5) {
+    if(mode>.5 && mode<1.5 || mode>4.5)c*=vec3(.23,.31,.43);
+    if(mode>1.5 && mode<4.5)c*=1.24;
+    if(mode<1.5) {
+      // Lit service galleries and pools of signs spilling onto neighboring metal.
+      float run=pow(max(0.,cos(worldPos.z*.11+code*31.)),12.);
+      c+=neon*run*.23*(exp(-abs(y-11.)*.064)+exp(-abs(y-87.)*.042));
+      c+=vec3(.082,.209,.232)*pow(max(.0,cos(worldPos.z*.35)),4.)*exp(-abs(y-5.)*.17);
+    }
   }
   c=haze(c,d,dist,y);
-  if(wet)c*=.62;
   gl_FragColor=vec4(clamp(c,0.,1.),1.);
- }
-`;
-const oceanVert = `
- varying vec3 p;
- void main(){
-  vec4 pos=modelMatrix*vec4(position,1.);
-  p=pos.xyz;
-  gl_Position=projectionMatrix*viewMatrix*pos;
- }
-`;
-const oceanFrag =
-  atmosphere +
-  `
- varying vec3 p;
- void main(){
-  vec3 direction=p-cameraPosition;
-  float distanceToEye=length(direction);
-  vec3 d=direction/max(.001,distanceToEye);
-  vec2 st=p.xz*vec2(.005,.017);
-  float wave=.52*grain(st+tick*.009)+.3*grain(1.738*st-tick*.015)+.18*grain(3.47*st+vec2(.18,-.013*tick))-.5;
-  float grazing=pow(1.-abs(d.y),4.);
-  vec3 normal=normalize(vec3(wave*.193,1.,wave*.063));
-  vec3 r=reflect(d,normal);
-  float sparkle=pow(max(0.,dot(r,sunlight)),470.);
-  vec3 sea=mix(vec3(.021,.079,.139),western(r)*.665,.18+.76*grazing);
-  sea+=wave*vec3(.327,.36,.404)+sparkle*vec3(1.36,.71,.325);
-  float mixFactor=clamp(.69-grazing*.29+wave*.78,.16,.98);
-  sea=haze(sea,d,distanceToEye,0.);
-  gl_FragColor=vec4(sea,max(smoothstep(242.,348.,distanceToEye),mixFactor));
  }
 `;
 // Sidewalk signage faces the canal. Reverse UVs on the opposite bank.
@@ -457,10 +577,81 @@ function ad(a, face, x, y, z, w, h, ink, id, axisX) {
     axisX ? [x, y + h * v, z - face * u * w] : [x + face * u * w, y + h * v, z];
   a.quad(p(-1, 0), p(1, 0), p(1, 1), p(-1, 1), 3, ink, id, 1, 1);
 }
-function skyscraper(a, i, j, x, z, rand) {
+// Fixed in building coordinates so the quay survives stream-out and return.
+// All details are batched into the same opaque block as their tower.
+function promenade(a, sign, side, z, d, clear, ledge, cap, ink, rev) {
+  function trim(x, dz, y, top, w, depth, mode, tone = ink) {
+    a.tower(
+      side - sign * x,
+      z + dz,
+      y,
+      top,
+      w,
+      depth,
+      0,
+      mode,
+      tone,
+      rev,
+      1,
+      false,
+    );
+  }
+  const ceiling = Math.min(ledge - 0.23, 9.56);
+  if (ceiling > 6) {
+    trim(2.94, 0, 3.92, ceiling, 0.085, d - 0.31, 0);
+    trim(3.69, 0, ceiling - 0.15, ceiling, 0.81, d, 1);
+    trim(4.5, 0, ceiling - 0.14, ceiling - 0.075, 0.018, d - 0.2, 2, 0.61);
+    for (let k = -3; k <= 3; k++) {
+      trim(3.12, (k * (d - 0.6)) / 3, 3.83, ceiling, 0.18, 0.16, 1);
+    }
+  }
+  for (const dir of [-1, 1]) {
+    const pos = dir * (clear - 0.51);
+    trim(0.04, pos, ledge, cap, 0.31, 0.19, 1);
+    trim(0.04, pos - dir * 0.51, ledge, cap, 0.24, 0.12, 1);
+    trim(5.43, dir * d * 0.52, 3.8, 4.27, 0.73, 1.24, 1);
+    const x = side - sign * 5.43;
+    const center = z + dir * d * 0.52;
+    const y = 8.86 + rev * 2.71 + dir * 0.63;
+    a.tower(x, center, 4.27, y, 0.21, 0.21, 0, 1, 0.6, rev, 0.48, false);
+    for (let i = 0; i < 10; i++) {
+      const t = i * 2.4 + rev * 9;
+      const dx = Math.cos(t),
+        dz = Math.sin(t);
+      const point = (r, h, m) => [
+        x + r * dx + m * dz,
+        y + h,
+        center + r * dz - m * dx,
+      ];
+      const l = 2.36 - i * 0.12;
+      const high = 0.5 + i * 0.094;
+      const edge = (p, q, r, s) => {
+        a.quad(p, q, r, s, 5, ink, i * 0.1, 1, 1);
+        a.quad(q, p, s, r, 5, ink, i * 0.1, 1, 1);
+      };
+      const left = point(l * 0.54, high, -0.32);
+      const right = point(l * 0.54, high, 0.32);
+      edge(point(0, 0, -0.045), point(0, 0, 0.045), right, left);
+      edge(
+        left,
+        right,
+        point(l, high - 1.83 + i * 0.18, 0.025),
+        point(l, high - 1.83 + i * 0.18, -0.025),
+      );
+    }
+  }
+}
+
+function skyscraper(a, i, j, x, z, rand, night) {
   const sign = i < 0 ? -1 : 1,
     near = Math.abs(i) === 1;
-  const top = near ? 31 + rand() ** 1.66 * 141 : 19 + rand() ** 1.275 * 243;
+  const top = night
+    ? near
+      ? 93 + rand() ** 1.53 * 217
+      : 112 + rand() * 299
+    : near
+      ? 31 + rand() ** 1.66 * 141
+      : 19 + rand() ** 1.275 * 243;
   const w = 13 + rand() * 9,
     d = 14 + rand() * 10;
   const rev = rand(),
@@ -510,6 +701,54 @@ function skyscraper(a, i, j, x, z, rand) {
       const h = top + 7 + rand() * 32;
       a.tower(x, z, top + 3.8, h, 0.75, 0.75, 0, 1, ink, rev, 0.23);
       a.tower(x, z, h, h + 0.91, 0.47, 0.47, 0, 4, 0.34, rev, 1, false);
+    }
+  }
+  if (night && near) {
+    // Cantilevered illuminated observation decks with end caps and thin guard lights.
+    for (let b = 46 + Math.floor(39 * rev); b < top * shoulder - 4; b += 65) {
+      a.tower(x, z, b, b + 1.23, w + 2.92, d + 1.49, corner + 1, 1, ink, rev);
+      a.tower(
+        x,
+        z,
+        b + 0.5,
+        b + 0.76,
+        w + 2.94,
+        d + 1.51,
+        corner + 1,
+        2,
+        ink,
+        rev,
+        1,
+        false,
+      );
+      for (const q of [-1, 1]) {
+        a.tower(
+          x - sign * (w + 1.4),
+          z + q * d * 0.58,
+          b - 6.1,
+          b + 3.4,
+          1.5,
+          1.48,
+          0.5,
+          1,
+          ink,
+          rev,
+        );
+        a.tower(
+          x - sign * (w + 2.93),
+          z + q * d * 0.58,
+          b - 4.1,
+          b + 3.2,
+          0.12,
+          0.17,
+          0.0,
+          2,
+          ink,
+          rev,
+          1,
+          false,
+        );
+      }
     }
   }
   if (!near) return;
@@ -610,13 +849,14 @@ function skyscraper(a, i, j, x, z, rand) {
       );
     }
   }
+  promenade(a, sign, side, z, d, d - corner, ledge, height, ink, rev);
   // Elevated quay, landing lights and a guide strip along the open water.
   a.tower(side - sign * 2.5, z, -0.09, 3.8, 4.2, d + 3, 0.94, 1, ink, rev);
   a.tower(
     side - sign * 6.75,
     z,
-    2.78,
-    3.36,
+    2.92,
+    3.18,
     0.18,
     d + 2.55,
     0,
@@ -830,16 +1070,208 @@ function harbor(a, x, z, side, variant) {
   }
 }
 
-function createBlock(cx, cz, seed) {
+// The navigable district is shared with the server. Keep terraces and
+// crowns inside its collision volumes and the outer skyline beyond the map.
+function arenaQuarter(a, t, index) {
+  const { x, z, w, d, top } = t;
+  const rand = sequence(9182 + index * 5521),
+    hue = rand(),
+    seed = rand();
+  const cut = 1.3 + 2.6 * rand();
+  const panel = (y, h, W, D, c, material, ink = hue, offX = 0, offZ = 0) =>
+    a.tower(
+      x + offX,
+      z + offZ,
+      y,
+      y + h,
+      W,
+      D,
+      c,
+      material,
+      ink,
+      seed,
+      1,
+      false,
+    );
+  // Horizontal ribs alternate with the bronze aprons of the glass towers.
+  const tight = index % 3 === 0;
+  if (index % 2) {
+    for (const face of [-1, 1]) {
+      const dx = face * (w - 0.24);
+      for (const zOff of [-0.6, 0, 0.6]) {
+        panel(
+          top * 0.09,
+          top * 0.84,
+          0.51,
+          0.47,
+          0.12,
+          1,
+          hue,
+          dx,
+          zOff * (d - cut),
+        );
+        panel(
+          top * 0.13,
+          top * 0.76,
+          0.046,
+          0.128,
+          0,
+          2,
+          0.29,
+          dx + 0.523 * face,
+          zOff * (d - cut),
+        );
+      }
+    }
+  }
+  panel(-0.1, 2.9, w, d, 1, 1);
+  panel(1.91, 0.16, w + 0.035, d + 0.035, 1, 2);
+  panel(2.81, 4.14, w - 0.53, d - 0.5, cut, 0);
+  panel(6.91, 0.58, w, d, cut, 1);
+  panel(7.46, top - 9.17, w - 0.2, d - 0.2, cut, 0);
+  for (let y = 10.4; y < top - 4; y += tight ? 4.7 : 11.35 + (index % 4)) {
+    panel(y, 0.38, w + 0.08, d + 0.08, cut, 1);
+    panel(y + 0.38, 0.055, w + 0.13, d + 0.13, cut, 2);
+  }
+  for (const s of [-1, 1]) {
+    for (const k of [-1, 1]) {
+      const pillarX = s * (w - cut - 1.42),
+        pillarZ = k * (d - 0.18);
+      panel(6.2, top - 7.5, 1.02, 0.37, 0.09, 1, hue, pillarX, pillarZ);
+      if (index % 3)
+        panel(
+          10,
+          top - 16,
+          0.065,
+          0.09,
+          0,
+          2,
+          hue,
+          pillarX,
+          pillarZ + k * 0.39,
+        );
+    }
+    for (let i = 0; i < 4; i++) {
+      const dz = (i - 1.5) * (d - cut) * 0.41;
+      panel(3, top - 4, 0.26, 0.23, 0.04, 1, hue, s * (w - 0.12), dz);
+    }
+    if (index % 2 === 0) {
+      // Recessed, stepped exhaust banks along the waterline.
+      for (let j = 0; j < 7; j++) {
+        panel(0.64, 0.55, 0.47, 0.74, 0.13, 1, hue, s * w, (j - 3) * 2.65);
+      }
+    }
+  }
+  panel(top - 1.73, 1.3, w, d, cut, 1);
+  panel(top - 0.41, 0.11, w, d, cut, 2);
+  panel(top - 0.3, 0.3, w - 0.5, d - 0.5, cut, 1);
+  for (const dx of [-1, 1])
+    for (const dz of [-1, 1])
+      panel(
+        top,
+        0.19,
+        0.16,
+        0.16,
+        0,
+        4,
+        0.34,
+        (w - cut - 1) * dx,
+        (d - 1) * dz,
+      );
+  for (let i = 0; i < 5; i++) {
+    panel(top, 0.24, 1.03, d * 0.43, 0.21, 1, hue, (i - 2) * 2.42, 0);
+    for (let k = 0; k < 8; k++)
+      panel(
+        top + 0.24,
+        0.055,
+        0.87,
+        0.09,
+        0,
+        1,
+        0.1,
+        (i - 2) * 2.42,
+        (k - 3.5) * d * 0.095,
+      );
+  }
+  if (index % 3 !== 1) {
+    const y = top * (index % 2 ? 0.68 : 0.48);
+    const sx = Math.sign(-x);
+    ad(
+      a,
+      sx,
+      x + sx * (w + 0.25),
+      y,
+      z,
+      Math.min(d * 0.75, 12),
+      7.4,
+      hue,
+      index % 6,
+      true,
+    );
+  }
+}
+
+function createBlock(cx, cz, seed, arena, night) {
   const a = new Architecture();
+  if (arena && cx === 0 && cz === 0)
+    harborBlocks.forEach((tower, i) => arenaQuarter(a, tower, i));
+  if (arena && cx === 0 && cz === 0) {
+    // East and west suspension lines run outside the playable volume.
+    for (const side of [-1, 1]) {
+      const z = side * 251;
+      const level = side > 0 ? 65 : 41;
+      const slab = (x, y, w, h, d, m) =>
+        a.tower(x, z, y, y + h, w, d, 0, m, 0.37, 0.45, 1, false);
+      slab(0, level, 306, 2.29, 4.14, 1);
+      slab(0, level + 0.42, 306, 0.21, 4.29, 2);
+      slab(0, level + 2.35, 306, 0.69, 3.98, 1);
+      for (const x of [-108, 108]) {
+        slab(x, -0.2, 6, 6, 6, 1);
+        for (const offset of [-3.45, 3.45]) {
+          slab(x + offset, 4, 1.9, level + 73, 4, 1);
+          slab(x + offset, level + 77, 1.92, 0.74, 4.01, 2);
+        }
+        slab(x, level + 73, 5.3, 1.4, 4, 1);
+        for (const sign of [-1, 1])
+          for (let i = 0; i < 13; i++) {
+            const low = x + sign * (18 + i * 6.4),
+              high = x + sign * 3.58,
+              y = level + 73 - i * 0.89;
+            a.quad(
+              [high - 0.26, y, z],
+              [low - 0.26, level + 3, z],
+              [low + 0.26, level + 3, z],
+              [high + 0.26, y, z],
+              1,
+              0.5,
+              0.5,
+              1,
+              108,
+            );
+            a.quad(
+              [high + 0.26, y, z],
+              [low + 0.26, level + 3, z],
+              [low - 0.26, level + 3, z],
+              [high - 0.26, y, z],
+              1,
+              0.5,
+              0.5,
+              1,
+              108,
+            );
+          }
+      }
+    }
+  }
   for (let i = cx * count - 2; i <= cx * count + 2; i++) {
     if (i === 0) {
-      for (let j = cz * count - 2; j <= cz * count + 2; j++) crossing(a, j);
+      if (!arena)
+        for (let j = cz * count - 2; j <= cz * count + 2; j++) crossing(a, j);
       continue;
     }
     for (let j = cz * count - 2; j <= cz * count + 2; j++) {
       const z = j * street;
-      if (Math.abs(i) === 1) {
+      if (!arena && Math.abs(i) === 1) {
         if (j === -31) {
           harbor(a, channel(z) + i * 66, z, i, 2);
           continue;
@@ -853,160 +1285,12 @@ function createBlock(cx, cz, seed) {
       const key = Math.imul(i, 0x27d4eb2d) ^ Math.imul(j, 0x1b873593) ^ seed;
       const rand = sequence(Math.imul(key ^ (key >>> 16), 0x85ebca6b));
       const x = i * street + channel(z) + (rand() - 0.5) * 5;
-      skyscraper(a, i, j, x, z, rand);
+      if (!arena || Math.hypot(x, z) > 276)
+        skyscraper(a, i, j, x, z, rand, night);
     }
   }
   return a;
 }
-// Service craft traverse lateral streets and follow a pair of dedicated
-// guideways up the canal. Each stream wraps well outside the visible range.
-function airways(uniforms, seed) {
-  const a = new Architecture();
-  const sections = [
-    [-3.35, 0.49, -0.13, 0.14],
-    [-1.28, 1.21, -0.51, 0.713],
-    [1.518, 1.179, -0.508, 0.694],
-    [2.74, 0.714, -0.361, 0.352],
-  ];
-  const nose = sections.map(([z, w, y, roof]) => [
-    [-w, y, z],
-    [w, y, z],
-    [w * 0.73, roof, z],
-    [-w * 0.73, roof, z],
-  ]);
-  for (let j = 1; j < nose.length; j++) {
-    const p = nose[j - 1],
-      q = nose[j];
-    for (let k = 0; k < 4; k++) {
-      let l = (k + 1) % 4;
-      a.quad(p[k], p[l], q[l], q[k], k === 2 && j === 1 ? 1 : 0, 0.51, 1, 1, 1);
-    }
-  }
-  a.quad(...nose[0].reverse(), 2, 0.35, 1, 1, 1);
-  a.quad(...nose.at(-1), 0, 0.41, 1, 1, 1);
-  for (let i of [-1, 1]) {
-    const x = i * 0.857;
-    a.quad(
-      [x - 0.279, -0.19, 2.77],
-      [x + 0.279, -0.19, 2.77],
-      [x + 0.279, 0.23, 2.77],
-      [x - 0.279, 0.23, 2.77],
-      2,
-      0.37,
-      1,
-      1,
-      1,
-    );
-    a.quad(
-      [x - 0.279, 0.05, 2.73],
-      [x + 0.279, 0.05, 2.73],
-      [x + 0.037, 0.05, 13.7],
-      [x - 0.037, 0.05, 13.7],
-      3,
-      0.425,
-      1,
-      1,
-      1,
-    );
-    a.quad(
-      [x, -0.179, 2.75],
-      [x, 0.247, 2.75],
-      [x, 0.052, 13.7],
-      [x, -0.042, 13.7],
-      3,
-      0.42,
-      1,
-      1,
-      1,
-    );
-  }
-  const material = new T.ShaderMaterial({
-    uniforms,
-    vertexShader: `
-   attribute vec3 finish;
-   varying vec3 info,point,wall;
-   varying float drop;
-   void main(){
-    vec4 p=instanceMatrix*vec4(position,1.);
-    point=p.xyz;
-    wall=mat3(instanceMatrix)*normal;
-    info=vec3(finish.x,instanceColor.r,instanceColor.g);
-    drop=uv.y;
-    gl_Position=projectionMatrix*viewMatrix*p;
-   }
-  `,
-    fragmentShader:
-      atmosphere +
-      `
-   varying vec3 info,point,wall;
-   varying float drop;
-   void main(){
-    vec3 ray=point-cameraPosition;
-    float far=length(ray);
-    vec3 d=ray/far;
-    vec3 light=info.y<.46?vec3(.39,.92,1.):vec3(1.,.51,.17);
-    float bright=max(0.,dot(normalize(wall),sunlight));
-    vec3 col=mix(vec3(.09,.112,.19),vec3(.57,.48,.42),info.z)*(.71+bright);
-    if(info.x>.5)col=vec3(.156,.425,.65);
-    if(info.x>1.5)col=light*1.52;
-    float alpha=info.x>2.5?(1.-drop)*.76:1.;
-    if(far>241.)alpha*=1.-smoothstep(241.,364.,far);
-    gl_FragColor=vec4(haze(col,d,far,point.y),alpha);
-   }
-  `,
-    transparent: true,
-    depthWrite: false,
-    side: T.DoubleSide,
-    forceSinglePass: true,
-  });
-  const rand = sequence(seed ^ 0x2b77);
-  const total = 98;
-  const m = new T.InstancedMesh(a.geometry(), material, total);
-  m.instanceMatrix.setUsage(T.DynamicDrawUsage);
-  m.frustumCulled = false;
-  m.renderOrder = -2;
-  const craft = [];
-  for (let i = 0; i < total; i++) {
-    const dir = i % 2 === 0 ? -1 : 1;
-    craft.push({
-      dir,
-      origin: rand() * 804,
-      speed: 20 + rand() * 39,
-      level: rand(),
-      scale: 0.53 + rand() * 0.55,
-    });
-    m.setColorAt(i, new T.Color(rand(), rand(), 0));
-  }
-  const transform = new T.Object3D();
-  const wrap = (v, span) => v - span * Math.floor(v / span + 0.5);
-  const update = (pos, t) => {
-    for (let i = 0; i < total; i++) {
-      const { dir, origin, speed, level, scale } = craft[i];
-      const offset = origin + t * speed * dir;
-      if (i < 70) {
-        const row = (i % 14) - 6.5;
-        const z = pos.z + wrap(row * street - pos.z, street * 14);
-        const x = pos.x + wrap(offset - pos.x, 804);
-        transform.position.set(x, 81 + 31 * level + dir * 6, z);
-        transform.rotation.y = (-dir * Math.PI) / 2;
-      } else {
-        const z = pos.z + wrap(offset - pos.z, 804);
-        const x = channel(z) + dir * (21.1 + level * 3.47);
-        transform.position.set(x, 18 + level * 57, z);
-        transform.rotation.y = Math.atan2(
-          dir * (channel(z - 8) - channel(z + 8)),
-          -dir * 16,
-        );
-      }
-      transform.scale.setScalar(scale);
-      transform.updateMatrix();
-      m.setMatrixAt(i, transform.matrix);
-    }
-    m.instanceMatrix.needsUpdate = true;
-  };
-  return { mesh: m, update };
-}
-
 function intersects(b, pos, r) {
   if (b.beam) {
     const [x, y, z, endX, endY] = b.beam;
@@ -1030,18 +1314,31 @@ function intersects(b, pos, r) {
   if (dx > r || dz > r || dx + dz > Math.SQRT2 * r - cut * k) return false;
   return Math.max(0, dx) ** 2 + Math.max(0, dz) ** 2 <= r * r;
 }
-export function buildSurface(scene, seed = 7235) {
+export function buildSurface(
+  scene,
+  seed = 7235,
+  { arena = false, night = false } = {},
+) {
   const root = new T.Group();
   scene.add(root);
   const prevFog = scene.fog;
-  scene.fog = new T.FogExp2(0xcb8993, 0.0033);
+  scene.fog = new T.FogExp2(night ? 0x174159 : 0xcb8993, 0.0033);
   const hemi = new T.HemisphereLight(0xb1ceff, 0xa48ab4, 1.63);
   const sun = new T.DirectionalLight(0xffbb7a, 3.98);
   sun.position.copy(sunAxis).multiplyScalar(5);
   const bounce = new T.DirectionalLight(0x9cc8ff, 1.32);
   bounce.position.set(1, 1, 1);
+  if (night) {
+    hemi.color.set(0x71a1dc);
+    hemi.groundColor.set(0x3e668b);
+    sun.color.set(0xbdefff);
+    sun.intensity = 2.8;
+    bounce.color.set(0xfb6662);
+    bounce.intensity = 0.72;
+  }
   root.add(hemi, sun, bounce);
   const uniforms = {
+    night: { value: night ? 1 : 0 },
     sunlight: { value: sunAxis },
     tick: { value: 0 },
     noiseMap: { value: noiseMap(seed) },
@@ -1066,18 +1363,9 @@ export function buildSurface(scene, seed = 7235) {
   );
   sky.frustumCulled = false;
   sky.renderOrder = 10;
-  const water = new T.Mesh(
-    new T.PlaneGeometry(3400, 3400).rotateX(-Math.PI * 0.5),
-    new T.ShaderMaterial({
-      uniforms,
-      vertexShader: oceanVert,
-      fragmentShader: oceanFrag,
-      transparent: true,
-      depthWrite: true,
-    }),
-  );
-  water.renderOrder = -100;
-  const traffic = airways(uniforms, seed);
+  const canal = createCanal(uniforms, oceanVert, atmosphere + oceanFrag);
+  const water = canal.water;
+  const traffic = airways(uniforms, seed, { arena, channel, night });
   root.add(sky, water, traffic.mesh);
   const active = new Map();
   let lastX = Infinity,
@@ -1086,7 +1374,8 @@ export function buildSurface(scene, seed = 7235) {
     for (const [key, t] of active)
       if (Math.max(Math.abs(t.i - cx), Math.abs(t.j - cz)) > radius) {
         t.mesh.geometry.dispose();
-        root.remove(t.mesh, t.mirror);
+        root.remove(t.mesh);
+        canal.reflection.remove(t.mirror);
         active.delete(key);
       }
     for (let i = cx - radius; i <= cx + radius; i++)
@@ -1094,11 +1383,12 @@ export function buildSurface(scene, seed = 7235) {
         const key = i + ":" + j;
         let t = active.get(key);
         if (!t) {
-          const blockMesh = createBlock(i, j, seed);
+          const blockMesh = createBlock(i, j, seed, arena, night);
           const mesh = new T.Mesh(blockMesh.geometry(), towers);
           const mirror = new T.Mesh(mesh.geometry, towers);
           mirror.scale.y = -1;
-          root.add(mesh, mirror);
+          root.add(mesh);
+          canal.reflection.add(mirror);
           t = { i, j, mesh, mirror, colliders: blockMesh.colliders };
           active.set(key, t);
         }
@@ -1111,6 +1401,7 @@ export function buildSurface(scene, seed = 7235) {
     water.position.set(pos.x, 0, pos.z);
     const x = Math.round((pos.x - channel(pos.z)) / block),
       z = Math.round(pos.z / block);
+    if (arena && Number.isFinite(lastX)) return;
     if (lastX !== x || lastZ !== z) {
       stream(x, z);
       lastX = x;
@@ -1133,12 +1424,13 @@ export function buildSurface(scene, seed = 7235) {
   function dispose() {
     for (const { mesh } of active.values()) mesh.geometry.dispose();
     active.clear();
-    traffic.mesh.dispose();
-    for (let obj of [sky, water, traffic.mesh]) {
+    traffic.dispose();
+    for (let obj of [sky, water]) {
       obj.geometry.dispose();
       obj.material.dispose();
     }
     towers.dispose();
+    canal.dispose();
     for (let { value } of Object.values(uniforms))
       if (value?.isTexture) value.dispose();
     scene.remove(root);
@@ -1149,6 +1441,7 @@ export function buildSurface(scene, seed = 7235) {
     update,
     height: () => 0,
     collide,
+    trafficContact: traffic.contact,
     points: route.map((p) => p.slice()),
     dispose,
   };

@@ -31,6 +31,7 @@ import {
   ArrowDown,
   MapPin,
   Footprints,
+  Copy,
   ArrowRight,
   UsersRound,
   Orbit,
@@ -99,10 +100,19 @@ export function flight(opts) {
     read,
     signal,
   } = opts;
+  let chaseResult = false;
   const broadcast = !!first?.live;
   const surface = !!planet,
-    scene = surface ? new T.Scene() : system.scene,
+    city = !surface && first.sector === "metro",
+    scene = surface || city ? new T.Scene() : system.scene,
     camera = system.camera;
+  const harbor = city
+    ? opts.cityModule.buildSurface(scene, 7235, { arena: true })
+    : null;
+  const harborCamera = city
+    ? { blocked: harbor.collide, ground: harbor.height }
+    : null;
+  if (city) studioLight(scene, 0.55);
   const fleet = new T.Group();
   scene.add(fleet);
   const title = surface ? planets[planet][0] : sectors[first.sector];
@@ -143,7 +153,9 @@ export function flight(opts) {
   const control = controller(),
     view = rig(camera, planet),
     walkers = new Map();
-  const roam = surface ? createRoam(planet, options) : null;
+  const roam = surface
+    ? createRoam(opts.night ? "night" : planet, options)
+    : null;
   const craft = {
     dust: "Hoverbike",
     tide: "Submersible",
@@ -192,6 +204,7 @@ export function flight(opts) {
     : null;
   const panel = surface
     ? fieldGuide({
+        night: opts.night,
         planet,
         title,
         modal,
@@ -319,9 +332,13 @@ export function flight(opts) {
         announce(
           e.reason === "ram"
             ? "Midair collision"
-            : e.reason === "fortress"
-              ? "Citadel impact"
-              : "Hit by " + (player(e.source)?.name || "rival"),
+            : e.reason === "tower"
+              ? "Tower impact"
+              : e.reason === "water"
+                ? "Water impact"
+                : e.reason === "fortress"
+                  ? "Citadel impact"
+                  : "Hit by " + (player(e.source)?.name || "rival"),
           2.1,
         );
       }
@@ -422,6 +439,7 @@ export function flight(opts) {
     call("shareLap", async () => {
       const url = new URL(location.pathname, location.href);
       url.searchParams.set("world", planet);
+      if (opts.night) url.searchParams.set("night", "1");
       try {
         await navigator.clipboard.writeText(url.href);
         put("shareLap", "Course link copied");
@@ -454,6 +472,41 @@ export function flight(opts) {
             sound("hurt");
             hurt = 0.7;
             announce("Impact · +3 s", 1.56);
+          },
+          pursuit: opts.pursuit,
+          night: opts.night,
+          pursuitEnd: ({ win, why, stage, result, best, assist }) => {
+            chaseResult = true;
+            if (document.body.classList.contains("cinema")) cinema();
+            modal(
+              win ? "Signal secured" : "Courier escaped",
+              `<div class="passport"><strong>${win ? fmt(result) : why}</strong><small>${win ? 3 : stage} of 3 signals · ${assist ? "Guided flight" : best ? "Best " + fmt(best) : "Night chase"}</small>
+               <p>${win ? "You have the complete transmission." : "Stay behind the courier. Match its altitude for nine seconds in each district. Try Assist for a guided pass."}</p>
+               <button class="primary" id="retryChase">Fly again ${ic(RotateCcw)}</button>
+               <button class="option" id="roamAfter">Explore Meridian ${ic(Navigation)}</button>
+               <button class="option" id="copyChase">Copy challenge link ${ic(Copy)}</button>
+               <button class="option" id="endChase">Hangar ${ic(ArrowRight)}</button></div>`,
+            );
+            call("retryChase", () => {
+              chaseResult = false;
+              close();
+              reset();
+              race.startChase();
+            });
+            call("roamAfter", close);
+            call("endChase", lobby);
+            call("copyChase", async () => {
+              const link = new URL(
+                location.pathname + "?chase=1",
+                location.href,
+              ).href;
+              try {
+                await navigator.clipboard.writeText(link);
+                put("copyChase", "Link copied");
+              } catch {
+                put("copyChase", link);
+              }
+            });
           },
           finished: showFinish,
           signal: (kind, ms) =>
@@ -491,12 +544,17 @@ export function flight(opts) {
   }
   function escapeRace() {
     if (circuit?.racing) {
+      $("attack").setAttribute("aria-label", "Land or take off");
       race.freeFlight();
       reset();
     }
   }
   function interact() {
     if (!race) return;
+    if (circuit?.pursuit) {
+      help();
+      return;
+    }
     if (!circuit?.racing) setThrottle(0);
     race.launch();
   }
@@ -546,13 +604,13 @@ export function flight(opts) {
     blur();
     modal(
       surface ? title : practice ? "Bot practice" : "Orbital arena",
-      `<div class="passport"><p>${surface ? (circuit?.racing ? "Fly through 14 gates. Use assist for an unranked flight." : "Explore together, accept contracts or race the clock. Land to get out and walk.") : "First to 10 kills wins. Avoid collisions. The round continues while you’re in the menu."}</p>
+      `<div class="passport"><p>${surface ? (circuit?.pursuit ? "Track the courier for nine seconds in each of three districts. Match its altitude and keep it in sight. Space toggles assist." : circuit?.racing ? "Fly through 14 gates. Use assist for an unranked flight." : "Explore together, accept contracts or race the clock. Land to get out and walk.") : "First to 10 kills wins. Avoid collisions. The round continues while you’re in the menu."}</p>
       <div class="key">Drive / turn <kbd>${touch ? "Stick" : "W S / A D"}</kbd></div>
       <div class="key">Up / down <kbd>${touch ? (surface ? "↑ ↓" : "Stick") : "↑ ↓ or E Q"}</kbd></div>
       <div class="key">Look / center <kbd>${touch ? "Drag / double tap" : "Drag / L"}</kbd></div>
-      <div class="key">${surface ? "Land / exit" : "Fire / boost"}<kbd>${touch ? (surface ? "Land / Exit" : "Crosshair / ↑") : surface ? "Space / F" : "Space / Shift"}</kbd></div>
+      <div class="key">${circuit?.pursuit ? "Assist / boost" : surface ? "Land / exit" : "Fire / boost"}<kbd>${touch ? (circuit?.pursuit ? "Flag / ↑" : surface ? "Land / Exit" : "Crosshair / ↑") : surface && !circuit?.pursuit ? "Space / F" : "Space / Shift"}</kbd></div>
       <button id="unpause" class="primary">${ic(Play)} Resume</button>
-      ${surface ? '<button id="tasks" class="option">Explore ' + ic(Compass) + '</button><button class="option" id="flyby">' + (tracking ? "Chase camera" : "Flyby camera") + ic(Video) + '</button><button class="option" id="resetRace">' + (circuit?.racing ? "Restart trial" : "Recover vehicle") + ic(RotateCcw) + "</button>" : ""}
+      ${surface ? '<button id="tasks" class="option">Explore ' + ic(Compass) + '</button><button class="option" id="flyby">' + (tracking ? "Chase camera" : "Flyby camera") + ic(Video) + '</button><button class="option" id="resetRace">' + (circuit?.pursuit ? "Restart chase" : circuit?.racing ? "Restart trial" : "Recover vehicle") + ic(RotateCcw) + "</button>" : ""}
       ${clips.available ? '<button class="option" id="recordMenu">' + (clips.recording() ? "Stop and review clips" : "Record highlights") + " " + ic(Video) + "</button><small>12-second clips stay in this tab. The camera button or T stops recording.</small>" : ""}
       ${clips.has() ? '<button class="option" id="recentClips">Flight highlights ' + ic(ArrowRight) + "</button>" : ""}
       <button class="option" id="openPrefs">Settings ${ic(Settings)}</button>
@@ -574,7 +632,8 @@ export function flight(opts) {
     call("resetRace", () => {
       close();
       reset();
-      if (circuit?.racing) trial();
+      if (circuit?.pursuit) race.startChase();
+      else if (circuit?.racing) trial();
       else race.world.recover();
     });
   }
@@ -824,23 +883,29 @@ export function flight(opts) {
     const { state, racing, job, stage, tip, near } = circuit;
     put(
       "frags",
-      racing
-        ? circuit.n + " / " + circuit.total + " GATES"
-        : job
-          ? stage + " / 5 · " + tip
-          : p.walker
-            ? "ON FOOT"
-            : p.landed
-              ? "PARKED"
-              : "FREE ROAM",
+      circuit.pursuit
+        ? circuit.integrity < 100
+          ? circuit.tip + " · " + circuit.integrity + "%"
+          : circuit.tip + " · " + circuit.credit + " / 9 s"
+        : racing
+          ? circuit.n + " / " + circuit.total + " GATES"
+          : job
+            ? stage + " / 5 · " + tip
+            : p.walker
+              ? "ON FOOT"
+              : p.landed
+                ? "PARKED"
+                : "FREE ROAM",
     );
     put(
       "remaining",
-      racing
-        ? fmt(Math.round(circuit.elapsed * 1000))
-        : job
-          ? circuit.title
-          : craft,
+      circuit.pursuit
+        ? circuit.stage + 1 + " / 3  " + circuit.title
+        : racing
+          ? fmt(Math.round(circuit.elapsed * 1000))
+          : job
+            ? circuit.title
+            : craft,
     );
     const status = roam.status();
     put(
@@ -853,10 +918,24 @@ export function flight(opts) {
     );
     put(
       "liveCode",
-      circuit?.racing ? "Time trial" : p.walker ? "On foot" : "Open world",
+      circuit?.pursuit
+        ? "Night chase"
+        : circuit?.racing
+          ? "Time trial"
+          : p.walker
+            ? "On foot"
+            : opts.night
+              ? "City at night"
+              : "Open world",
     );
     const next =
-      state + !!near + !!job + guide + !!circuit.assisted + !!circuit.terminal;
+      state +
+      !!circuit.pursuit +
+      !!near +
+      !!job +
+      guide +
+      !!circuit.assisted +
+      !!circuit.terminal;
     if (next === lastState) return;
     lastState = next;
     const el = $("trackAction");
@@ -875,6 +954,7 @@ export function flight(opts) {
       if (state === "landed") add("takeOff", Rocket, "Take off", interact);
       else add("roam", Navigation, "Explore", escapeRace);
       $("attack").innerHTML = ic(Flag);
+      $("attack").setAttribute("aria-label", "Toggle flight assist");
     } else {
       const primary =
         state === "free"
@@ -985,6 +1065,10 @@ export function flight(opts) {
           ? "Stick to steer · Hold ◎ to fire"
           : "A D turn · ↑ ↓ pitch · W S speed · Space fire";
     }
+    if (circuit?.pursuit && age < 12)
+      hint = touch
+        ? "Follow the courier · ↑ ↓ altitude · Flag for assist"
+        : "Track for 9 s · A D steer · ↑ ↓ altitude · G assist";
     if (circuit?.terminal)
       hint = touch
         ? "Tap Connect to tune channels"
@@ -1000,6 +1084,10 @@ export function flight(opts) {
   }
   function frame(dt, time) {
     if (surface && !race) return;
+    if (!$("modal").open && chaseResult) {
+      chaseResult = false;
+      escapeRace();
+    }
     if ($("modal").open) {
       blur();
       if (surface && circuit) {
@@ -1054,7 +1142,7 @@ export function flight(opts) {
     }
     updateModels(dt, time, input);
     wake?.update(p, dt, time);
-    const look = view.update(dt, p, inside, race, tracking);
+    const look = view.update(dt, p, inside, race ?? harborCamera, tracking);
     if (inside && planet === "dust" && !p.walker) {
       if (!bars) {
         bars = makeBars(p.color);
@@ -1067,7 +1155,8 @@ export function flight(opts) {
       bars.rotation.x = -look.y;
       animateBars(bars, time, Math.abs(p.speed), p.energy, p.bank);
     } else if (bars) bars.visible = false;
-    if (!surface) system.update(time, false, first.sector);
+    if (city) harbor.update(p, time);
+    else if (!surface) system.update(time, false, first.sector);
     fx.update(dt);
     renderer.clear();
     renderer.render(scene, camera);
@@ -1102,7 +1191,10 @@ export function flight(opts) {
     blur,
     presence,
     sync,
-    drive: () => (p?.boosting ? 0.15 : Math.abs(p?.speed) * 0.001 || 0),
+    drive: () =>
+      p?.boosting
+        ? 0.15
+        : Math.abs(p?.speed) * (p?.pursuit ? 0.0027 : 0.001) || 0,
     leave: () => {
       sim?.leave();
       roam?.leave();
@@ -1124,6 +1216,7 @@ export function flight(opts) {
       });
       wake?.dispose();
       race?.dispose();
+      harbor?.dispose();
       fx.dispose();
       for (const q of [...ships.values(), ...walkers.values()]) disposeRide(q);
       fleet.removeFromParent();

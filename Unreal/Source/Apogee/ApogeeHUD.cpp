@@ -129,11 +129,11 @@ void AApogeeHUD::DrawHUD(){
         if(Home){
             Text(TEXT("APOGEE"),Left-4,Top+32,97,White,0,false,132);
             Box(Left+3,Top+153,51,3,Cyan);
-            Text(P->bDirector?TEXT("Choose your flight"):TEXT("Your host controls travel"),Left+72,Top+140,24,Paper,0,false);
-            Button(P->bDirector?104:1,Left,Top+223,Width,70,P->bDirector?TEXT("Start at Cape Canaveral"):TEXT("Resume flight"),true);
+            Text(P->bDirector?TEXT("Meridian     /     City battle"):TEXT("Your host controls travel"),Left+72,Top+140,24,Paper,0,false);
+            Button(P->bDirector?121:1,Left,Top+223,Width,70,P->bDirector?TEXT("Play city battle"):TEXT("Resume flight"),true);
             Button(26,Left,Top+305,Width,62,TEXT("Multiplayer"));
-            Button(1,Left,Top+375,Width,58,TEXT("Fly now"));
-            Button(2,Left,Top+441,Width,58,TEXT("Choose a destination"));
+            Button(P->bDirector?104:1,Left,Top+375,Width,58,P->bDirector?TEXT("Start at Cape Canaveral"):TEXT("Fly now"));
+            Button(2,Left,Top+441,Width,58,TEXT("Free roam     /     Choose a world"));
             Button(3,Left,Top+507,205,56,TEXT("Choose ship"));
             Button(4,Left+215,Top+507,205,56,TEXT("Controls"));
             Text(P->SectorName(Sector).ToUpper(),W-65,H-111,18,Cyan,1,true,90);
@@ -145,7 +145,7 @@ void AApogeeHUD::DrawHUD(){
             static const TCHAR* Sites[]={TEXT("Caldera     /     Dune runner"),TEXT("Meridian     /     City flight"),TEXT("Pelagos     /     Submersible"),
                 TEXT("Earth orbit     /     Free flight"),TEXT("Cape Canaveral     /     Launch"),TEXT("ISS     /     Explore inside"),TEXT("Mars     /     Red frontier")};
             int n=0;
-            for(int j:{4,3,5,0,1,2,6})Button(100+j,Left,Top+117+n++*59,Width,52,Sites[j],false,Sector==j);
+            for(int j:{1,0,2,6,3,5,4})Button(100+j,Left,Top+117+n++*59,Width,52,Sites[j],false,Sector==j);
             Button(1,Left,Top+553,Width,56,TEXT("Return to flight"),true);
             Button(3,Left+Width+32,Top+117,264,52,TEXT("Hangar"));
             Button(26,Left+Width+32,Top+176,264,52,TEXT("Multiplayer"));
@@ -233,8 +233,8 @@ void AApogeeHUD::DrawHUD(){
             }
             if(P->bDirector){
                 Text(Network?TEXT("START A ROUND"):TEXT("PRACTICE WITH BOTS"),Left,Top+286,17,Cyan,0,false,88);
-                Button(123,Left,Top+321,Width,53,TEXT("Orbital skirmish"));
-                Button(121,Left,Top+381,Width,53,TEXT("Meridian skirmish"));
+                Button(121,Left,Top+321,Width,53,TEXT("Meridian skirmish"));
+                Button(123,Left,Top+381,Width,53,TEXT("Orbital skirmish"));
                 Button(120,Left,Top+441,Width,53,TEXT("Caldera skirmish"));
             }
             Button(2,Left,Top+539,Width,56,TEXT("Back to navigation"));

@@ -70,7 +70,9 @@ void AApogeeMode::BeginPlay(){
             UE_LOG(LogTemp,Error,TEXT("Could not start Apogee session on port %d"),Address.Port);
         }
     }
-    int32 Sector=UGameplayStatics::GetIntOption(OptionsString,TEXT("Sector"),apo::Orbit);
+    const bool OrbitProbe = FParse::Param(FCommandLine::Get(),TEXT("ApogeeProbe")) ||
+        FParse::Param(FCommandLine::Get(),TEXT("ApogeeTour"));
+    int32 Sector=UGameplayStatics::GetIntOption(OptionsString,TEXT("Sector"),OrbitProbe?apo::Orbit:apo::City);
     bool Battle=UGameplayStatics::GetIntOption(OptionsString,TEXT("Battle"),0)!=0;
     FParse::Value(FCommandLine::Get(),TEXT("Sector="),Sector);
     Enter(FMath::Clamp(Sector,0,6), Battle||FParse::Param(FCommandLine::Get(),TEXT("Duel")));

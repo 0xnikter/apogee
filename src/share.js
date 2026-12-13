@@ -1,13 +1,14 @@
 // Invitations contain a route only. Session IDs, guest keys and tracking
 // parameters must never be copied from the current URL into a post.
-export function gameLink({ room, sector, world, live } = {}) {
+export function gameLink({ room, sector, world, live, night } = {}) {
   const url = new URL("https://apogee-sim.vercel.app/");
   if (live || room === "@LIVE") url.searchParams.set("live", "1");
-  else if (["metro", "dust", "tide"].includes(world))
+  else if (["metro", "dust", "tide"].includes(world)) {
     url.searchParams.set("world", world);
-  else {
+    if (world === "metro" && night) url.searchParams.set("night", "1");
+  } else {
     if (/^[A-Z0-9]{6}$/.test(room || "")) url.searchParams.set("room", room);
-    if (["orbit", "mars", "eclipse"].includes(sector))
+    if (["metro", "orbit", "mars", "eclipse"].includes(sector))
       url.searchParams.set("sector", sector);
   }
   return url.href;

@@ -173,6 +173,34 @@ export function showroom(system) {
   const { scene, camera } = system,
     turntable = new T.Group();
   scene.add(turntable);
+  let district,
+    harbor,
+    loading,
+    active = false;
+  const showcase = new T.Group();
+  function loadPort() {
+    if (loading || harbor) return;
+    loading = import("./surfaces/metro.js")
+      .then(({ buildSurface }) => {
+        if (!active) return;
+        district = new T.Scene();
+        studioLight(district, 0.64);
+        harbor = buildSurface(district, 7235, { arena: true });
+        const key = new T.DirectionalLight(0xffeed9, 2.4);
+        key.position.set(-4, 7, 5);
+        district.add(key, showcase);
+      })
+      .catch((e) => console.warn("Meridian preview unavailable", e.message))
+      .finally(() => (loading = null));
+  }
+  function release() {
+    active = false;
+    if (!district) return;
+    scene.add(turntable);
+    showcase.removeFromParent();
+    harbor?.dispose();
+    district = harbor = null;
+  }
   let ship,
     key,
     begin = 0,
@@ -211,7 +239,28 @@ export function showroom(system) {
     camera.position.set(0, 0, 0);
     camera.rotation.set(0, 0, 0);
     camera.fov = 42;
-    system.update(time, true, sector);
+    active = sector === "metro";
+    if (active) loadPort();
+    else if (district) release();
+    if (harbor) {
+      if (turntable.parent !== showcase) showcase.add(turntable);
+      camera.position.set(
+        -7 + 3 * Math.sin(time * 0.084),
+        portrait ? 39 : 28,
+        139 + 9 * Math.sin(time * 0.099),
+      );
+      camera.rotation.set(
+        portrait ? -0.095 : -0.087,
+        portrait ? 0.022 : 0.116,
+        0,
+        "YXZ",
+      );
+      camera.aspect = aspect;
+      camera.updateProjectionMatrix();
+      showcase.position.copy(camera.position);
+      showcase.quaternion.copy(camera.quaternion);
+      harbor.update(camera.position, time);
+    } else system.update(time, true, sector);
     const height = 2 * Math.tan((camera.fov * Math.PI) / 360) * 11;
     const width = height * aspect;
     turntable.position.set(
@@ -229,6 +278,7 @@ export function showroom(system) {
       "ZXY",
     );
     animateFighter(ship, time, 0.29);
+    return district ?? scene;
   }
   return {
     frame,
@@ -237,6 +287,7 @@ export function showroom(system) {
       spin = tilt = 0;
     },
     hide() {
+      release();
       turntable.visible = false;
       hold = null;
     },

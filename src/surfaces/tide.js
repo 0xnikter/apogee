@@ -249,8 +249,11 @@ vec3 medium(vec3 rd,float h){
   vec2 uv=vec2(cos(angle),sin(angle));
   float beam=texture2D(flecks,uv*.84+t).r*.74+
     texture2D(flecks,uv*2.7-t*.7).r*.26;
-  sea*=.78+beam*.37;
-  sea+=vec3(.28,.91,.85)*smoothstep(.48,.84,beam)*(.052+.23*dawn+.072*up);
+  float shafts=smoothstep(.47,.73,beam);
+  float fringe=texture2D(flecks,uv*4.6+t*.43).g;
+  sea*=.68+beam*.51;
+  sea+=vec3(.28,.91,.85)*shafts*(.068+.26*dawn+.072*up)*(.73+.54*fringe);
+  sea+=vec3(.09,.31,.36)*pow(dawn,12.)*(.44+shafts);
   return sea;
 }
 `;
@@ -333,10 +336,20 @@ void main(){
  vec2 uv=(w.xz+vec2(.37,.63)*w.y)*.055;
  vec4 grain=texture2D(flecks,uv*.58);
  vec4 rock=texture2D(flecks,uv*2.4);
+ vec4 fleck=texture2D(flecks,uv*4.89+grain.r*.13);
+ float nearDetail=1.-smoothstep(42.,160.,dist);
+ // Mineral grain on stone and cross-current sand ridges on the floor.
+ float lift=nearDetail*(.037*fleck.a+.063*rock.r+.044*grain.r);
+ lift+=nearDetail*step(.5,coat.x)*(1.-step(1.5,coat.x))*(.026*rock.g+.012*fleck.g);
+ vec3 dx=dFdx(w),dy=dFdy(w),a=cross(dy,N),b=cross(N,dx);
+ float det=dot(dx,a);
+ N=normalize(max(abs(det),.000001)*N-sign(det)*(a*dFdx(lift)+b*dFdy(lift)));
+ light=max(0.,dot(N,sun));
  vec2 p=(w.xz-sun.xz*w.y/sun.y)*.022;
  vec4 roll=texture2D(flecks,p*.67+vec2(clock*.009,-clock*.011));
  float wave=texture2D(flecks,p+vec2(.016,.008)*clock+roll.r*.085).b;
- float caustic=(wave*wave+.19*roll.b)*smoothstep(-.3,.7,light);
+ float threads=texture2D(flecks,p*2.31+roll.rg*.048+vec2(-.011,.023)*clock).b;
+ float caustic=(wave*wave+.22*roll.b+threads*.42)*smoothstep(-.3,.7,light);
  vec3 color=base;
  vec2 projection=(w.xz-w.y*sun.xz/sun.y-tileCenter)/768.+.5;
  vec2 ripple=(rock.ra-.5)*.003;
@@ -347,6 +360,9 @@ void main(){
    float strata=grain.r*.68+rock.r*.36+rock.a*.18;
    float algae=smoothstep(.62,.85,strata);
    color=mix(color,color*vec3(.26,.83,.47),algae);
+   float crust=smoothstep(.54,.77,rock.r*.6+fleck.a*.4);
+   color=mix(color,color*vec3(.23,.76,.62),crust*nearDetail);
+   color*=1.+nearDetail*(.47*(fleck.a-.5)-.38*smoothstep(.72,.94,fleck.b));
    color*=.26+(.35+grain.r)*rock.r+rock.a*.6;
    light*=.6+.56*rock.r;
  }else if(coat.x<1.5){
@@ -356,7 +372,9 @@ void main(){
    float lines=smoothstep(.18,.46,abs(shale.r-.5));
    color*=.22+.78*grain.r+.46*rock.a;
    color=mix(color*vec3(.46,.76,.87)*(.51+lines*.46+shale.a*.43),color,sand);
-   color*=(1.+sand*(rock.g-.5)*.35)*(1.-seafloor*.68);
+   color*=(1.+sand*((rock.g-.5)*.39+(fleck.g-.5)*.18))*(1.-seafloor*.68);
+   color*=1.+nearDetail*(.58*(fleck.a-.5)-.33*smoothstep(.62,.86,fleck.b));
+   color=mix(color,color*vec3(.39,.71,.64),smoothstep(.55,.78,grain.r*.65+rock.a*.35));
  }
  if(coat.x>4.5){
    float belly=smoothstep(.0,.8,-N.y);
@@ -364,13 +382,18 @@ void main(){
  }
  float fill=.22+.78*max(.0,N.y);
  vec3 shade=vec3(.027,.112,.23)+fill*vec3(.09,.24,.31)+light*vec3(1.,1.4,1.12)*(1.-.91*shadow);
- vec3 lit=color*shade*(.42+.76*roll.r+1.24*caustic*(1.-shadow));
+ vec3 lit=color*shade*(.34+.85*roll.r+1.45*caustic*(1.-shadow));
  float sheen=pow(max(0.,dot(N,normalize(sun-rd))),26.);
  lit+=vec3(.1,.45,.52)*sheen*(.2+.65*caustic)*(1.-shadow);
  lit+=base*coat.y*(1.2+.21*sin(2.*clock+w.y*.37));
  // Spectral absorption: greens and blues survive after reds disappear.
  vec3 transmission=exp(-dist*vec3(.012,.0061,.0046))*(1.-smoothstep(215.,374.,dist));
  vec3 haze=medium(rd,cameraPosition.y);
+ // Sample suspended silt in the column of light halfway to the fragment.
+ vec3 midRay=cameraPosition+ray*.5;
+ vec2 lightUV=(midRay.xz-midRay.y*sun.xz/sun.y)*.028;
+ float shaft=smoothstep(.45,.73,texture2D(flecks,lightUV+vec2(.01,-.006)*clock).r);
+ haze+=vec3(.026,.143,.119)*shaft*(.35+.65*max(dot(rd,sun),0.))*(1.-shadow*.6);
  gl_FragColor=vec4(mix(haze,lit,transmission),1.);
  #include <tonemapping_fragment>
  #include <colorspace_fragment>
@@ -709,20 +732,44 @@ function coral(g, x, y, z, h, rand) {
   const r = rand() * TAU;
   const u = cos(r),
     v = sin(r);
-  function arm(a, b, angle, radius, len, layer) {
+  // Lateral growth out of the fan plane catches light from both sides.
+  function arm(a, b, angle, radius, len, layer, depth = 0) {
     const xx = a + sin(angle) * len,
       yy = b + cos(angle) * len;
-    const width = radius * 0.62;
-    const glow = 0.11 + layer * layer * 0.075;
-    g.face(
-      [x + (a - radius) * u, y + b, z + (a - radius) * v],
-      [x + (a + radius) * u, y + b, z + (a + radius) * v],
-      [x + (xx + width) * u, y + yy, z + (xx + width) * v],
-      [x + (xx - width) * u, y + yy, z + (xx - width) * v],
-      hue,
-      2.1,
-      glow,
-    );
+    const width = radius * 0.63;
+    const glow = 0.06 + layer * layer * 0.066;
+    const nextDepth = depth + sin(angle * 3.1 + layer * 2.7) * len * 0.27;
+    const first = g.xyz.length / 3;
+    const sides = layer === 4 ? 2 : 3;
+    for (let k = 0; k < sides; k++) {
+      const phi = (k * TAU) / sides,
+        sx = u * cos(phi) * cos(angle) - v * sin(phi),
+        sz = v * cos(phi) * cos(angle) + u * sin(phi),
+        sy = -sin(angle) * cos(phi);
+      g.point(
+        x + a * u - v * depth + sx * radius,
+        y + b + sy * radius,
+        z + a * v + u * depth + sz * radius,
+        hue,
+        2.1,
+        glow,
+        0.62 + 0.11 * k,
+      );
+      g.point(
+        x + xx * u - v * nextDepth + sx * width,
+        y + yy + sy * width,
+        z + xx * v + u * nextDepth + sz * width,
+        hue,
+        2.1,
+        glow + 0.096,
+        0.95 + 0.095 * k,
+      );
+    }
+    for (let k = 0; k < (sides === 2 ? 1 : sides); k++) {
+      const start = first + k * 2,
+        end = first + ((k + 1) % sides) * 2;
+      g.grid(start, end, end + 1, start + 1);
+    }
     if (layer < 4) {
       for (const side of [-1, 1])
         arm(
@@ -732,6 +779,7 @@ function coral(g, x, y, z, h, rand) {
           width,
           len * (0.54 + rand() * 0.32),
           layer + 1,
+          nextDepth,
         );
     }
   }
@@ -1187,6 +1235,37 @@ function makeTile(ix, iz, seed, height, material) {
       }
     }
   }
+  // Short shoals of waving eelgrass and bioluminescent seed tips.
+  // Added last to keep route generation and encounter seeds stable.
+  if (near)
+    for (let i = 0; i < 110; i++) {
+      const z = z0 + rand() * TILE,
+        x = path(z) + (8 + rand() * 46) * (rand() < 0.5 ? -1 : 1);
+      if (!inside(x, z) || Math.hypot(x - 45, z + 1750) < 31) continue;
+      const base = height(x, z) - 0.21,
+        h = 0.66 + rand() * 2.2;
+      for (let k = 0; k < 8; k++) {
+        const a = k * 2.4,
+          r = rand() * 1.7,
+          u = sin(a),
+          v = cos(a),
+          xx = x + u * r,
+          zz = z + v * r;
+        const len = h * (0.4 + rand() * 0.83),
+          hue = k % 3 ? 0x2d8461 : 0x59be8c;
+        const b = g.point(xx - v * 0.106, base, zz + u * 0.106, hue, 2, 0, 0.4);
+        g.point(xx + v * 0.106, base, zz - u * 0.106, hue, 2, 0, 0.4);
+        g.point(
+          xx + u * len * 0.26,
+          base + len,
+          zz + v * len * 0.26,
+          k % 5 ? hue : 0x52e6dc,
+          2.21,
+          k % 5 ? 0.15 : 0.76,
+        );
+        g.indices.push(b, b + 1, b + 2);
+      }
+    }
   const mesh = new T.Mesh(g.geometry(), material);
   return { ix, iz, mesh, solids };
 }

@@ -270,7 +270,7 @@ function regulate(dt) {
   const fps = frames / windowSeconds;
   const next =
     fps < 38
-      ? Math.max(0.7, adaptive - 0.1)
+      ? Math.max(0.86, adaptive - 0.07)
       : fps > 56
         ? Math.min(1, adaptive + 0.05)
         : adaptive;
@@ -284,7 +284,10 @@ function regulate(dt) {
 function renderScale(quality) {
   const dpr = window.devicePixelRatio || 1;
   const [ratio, cap] = {
-    Auto: [Math.min(dpr, innerWidth < 800 ? 1.4 : 1.75), 3600000],
+    Auto: [
+      Math.max(1.12, Math.min(dpr, innerWidth < 800 ? 1.65 : 1.85)),
+      4100000,
+    ],
     High: [Math.max(1.25, Math.min(2, dpr)), 5600000],
     Ultra: [Math.max(1.6, dpr), 8400000],
     Low: [0.8, 1300000],

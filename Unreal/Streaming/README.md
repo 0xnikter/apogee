@@ -28,7 +28,7 @@ The lobby and the top bar count browser seats, active viewers and pilots waiting
 
 ## Local multiplayer
 
-Run the following command in `Streaming` to open two clients in a shared orbital battle. Open the [local lobby](http://127.0.0.1:8787/) in a separate window for each pilot.
+Run the following command in `Streaming` to open two clients in a shared Meridian battle. Open the [local lobby](http://127.0.0.1:8787/) in a separate window for each pilot.
 
 ```sh
 bash Stream.command --clients 2 --battle
@@ -46,7 +46,7 @@ Start with one client. Additional processes and spectator encodes increase memor
 | --- | --- |
 | `--clients 1` | Select one through four local UE processes. |
 | `--height 720` | Choose 540, 720, 900 or 1080 lines at 16∶9. Defaults to 720 for one client and 540 for multiple clients. |
-| `--battle` | Start the local host in orbital battle mode. |
+| `--battle` | Start the local host in Meridian battle mode. |
 | `--join --game 7777` | Join an existing game on the same Mac. All launched clients join instead of hosting. |
 | `--windowed` | Show native windows for diagnosis. Default rendering is offscreen. |
 | `--codec VP8` | Request VP8 as an alternative to the default H.264. |

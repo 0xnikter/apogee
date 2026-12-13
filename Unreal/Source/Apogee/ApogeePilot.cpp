@@ -217,7 +217,7 @@ void AApogeePilot::Handle(int32 Code){
     else if(Code==4){Menu(4);}
     else if(Code==5){Menu(1);}
     else if(Code==6){bSilent=!bSilent;}
-    else if(Code==7){UGameplayStatics::OpenLevel(this,TEXT("/Engine/Maps/Entry"),true,TEXT("listen?Sector=3?Battle=1"));}
+    else if(Code==7){UGameplayStatics::OpenLevel(this,TEXT("/Engine/Maps/Entry"),true,TEXT("listen?Sector=1?Battle=1"));}
     else if(Code==8){ServerAction(Seat>=0||Position?apo::LeaveSeat:apo::RequestSeat,0);Menu(0);}
     else if(Code==9){UGameplayStatics::OpenLevel(this,TEXT("/Engine/Maps/Entry"),true);}
     else if((Code>=10&&Code<=14)||(Code>=40&&Code<=43)){
@@ -366,7 +366,7 @@ void AApogeePilot::SyncModels(){
         auto* A=Models[i].Get();A->SetActorHiddenInGame(false);
         FVector Location=UnrealPos(S.p);
         if(Frame.world==apo::Station)Location.Z-=140;
-        const bool Preview=i==Target&&Frame.world==apo::Orbit&&(PageId==1||PageId==3);
+        const bool Preview=i==Target&&(Frame.world==apo::Orbit||Frame.world==apo::City)&&(PageId==1||PageId==3);
         const float Seconds=GetWorld()->GetTimeSeconds();
         const FRotator Pose=Preview?FRotator(2,-131+9*FMath::Cos(Seconds*.21f),-5+6*FMath::Sin(Seconds*.24f)):FRotator(S.pitch,S.yaw,S.bank);
         if(Preview)Location.Z+=12*FMath::Sin(Seconds*.48f);
@@ -394,6 +394,7 @@ void AApogeePilot::Cameras(float Dt){
     float Yaw=S.yaw+LookYaw,Pitch=LookPitch+S.pitch*(First?.76f:.27f);
     if(Hero){Yaw=S.yaw+132+22*FMath::Sin(T*.16f);Pitch=-13+3*FMath::Cos(T*.13f);}
     if(Hero&&Frame.world==apo::Orbit){Yaw=10+3*FMath::Sin(T*.11f);Pitch=-6;}
+    if(Hero&&Frame.world==apo::City){Yaw=1.5f+2.4f*FMath::Sin(T*.11f);Pitch=-8;}
     if(Rocket&&!First){Yaw=LookYaw+22+Frame.elapsed*.9f;Pitch=LookPitch+19-36*FMath::Clamp(Frame.elapsed/18,0.f,1.f);}
     const float K=bSnap?1:apo::lag(0,1,First?22:9,Dt);
     ViewYaw+=apo::delta(Yaw-ViewYaw)*K;
@@ -432,7 +433,7 @@ void AApogeePilot::Cameras(float Dt){
     if(S.dead>0)Fov+=6;
     if(Transition>0)Fov+=22*Transition;
     if(Fill.IsValid()){
-        Fill->SetVisibility(Hero&&Frame.world==apo::Orbit);
+        Fill->SetVisibility(Hero&&(Frame.world==apo::Orbit||Frame.world==apo::City));
         Fill->SetWorldLocation(UnrealPos(S.p)+FVector(-405,420,525));
     }
     ViewOrigin=Pos;

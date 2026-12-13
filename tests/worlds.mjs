@@ -190,3 +190,68 @@ for (const planet of ["dust", "metro", "tide"]) {
     },
   );
 }
+
+test("night chase has a moving courier, failure, a guided run and a return to the city", async () => {
+  const scene = new T.Scene(),
+    module = await worldModule("metro");
+  let saved = 0,
+    crashes = 0;
+  const ends = [];
+  const r = course(
+    scene,
+    module,
+    { ship: 0, tune: "balanced", name: "QA test" },
+    {
+      planet: "metro",
+      pursuit: true,
+      read() {
+        return 0;
+      },
+      save(k, v) {
+        if (k === "best.night") saved = v;
+      },
+      crash() {
+        crashes++;
+      },
+      signal() {},
+      notify() {},
+      pursuitEnd(info) {
+        ends.push(info);
+      },
+    },
+  );
+  let clock = 0;
+  function step(help = false, pitch = 0, yaw = 0, drive = 0) {
+    const dt = 1 / 25;
+    clock += dt;
+    return r.step(dt, clock, { drive, yaw, pitch, boost: false }, help, []);
+  }
+  const first = step();
+  assert.equal(first.pursuit, true);
+  const start = first.target.z;
+  for (let i = 0; i < 420; i++) step();
+  assert.ok(first.target.z < start - 100);
+  assert.equal(ends.length, 1);
+  assert.equal(ends[0].win, false);
+  r.startChase();
+  const stages = new Set();
+  for (let i = 0; i < 1850 && ends.length === 1; i++) {
+    const frame = step(true);
+    stages.add(frame.stage);
+    assert.ok(frame.integrity > 0);
+  }
+  assert.deepEqual([...stages], [0, 1, 2]);
+  assert.equal(ends.at(-1).win, true);
+  assert.equal(ends.at(-1).assist, true);
+  assert.equal(crashes, 0);
+  assert.equal(saved, 0);
+  r.startChase();
+  for (let i = 0; i < 90; i++) step(false, 0, 1);
+  assert.ok(crashes > 0);
+  r.freeFlight();
+  const state = step();
+  assert.equal(state.racing, false);
+  assert.equal(state.state, "free");
+  r.dispose();
+  assert.equal(scene.children.length, 0);
+});

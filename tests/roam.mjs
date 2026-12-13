@@ -200,7 +200,7 @@ test(
     const visitors = Array.from({ length: 40 }, pilot);
     const [a, b, c] = visitors,
       keys = visitors.map((v) => digest(v.pilot).slice(0, 16) + ":" + v.flight);
-    const codes = ["@metro", "@dust", "@tide"];
+    const codes = ["@metro", "@dust", "@tide", "@night"];
     t.after(async () => {
       await db.query(
         "UPDATE apogee.matches SET state=convert_to((convert_from(state,'UTF8')::jsonb-$1::text[])::text,'UTF8') WHERE code=ANY($2) AND private AND cardinality(members)=0",
@@ -220,6 +220,14 @@ test(
       assert.ok(!(key in peer));
     assert.ok(
       !(await send({ ...c, planet: "dust" })).peers.some((v) => v.id === idA),
+    );
+    const atNight = await send({ ...c, planet: "night" });
+    assert.ok(!atNight.peers.some((q) => q.id === idA));
+    await send({ ...a, planet: "night" });
+    assert.ok(
+      (await send({ ...c, planet: "night", seq: 2 })).peers.some(
+        (q) => q.id === idA,
+      ),
     );
     const walker = { x: 4, y: 3, z: -39012, yaw: 0.4, speed: 2 };
     await send({
@@ -270,7 +278,7 @@ test(
       "SELECT code,private,members,convert_from(state,'UTF8')::jsonb AS records FROM apogee.matches WHERE code=ANY($1)",
       [codes],
     );
-    assert.equal(rows.length, 3);
+    assert.equal(rows.length, codes.length);
     assert.ok(rows.every((r) => r.private && r.members.length === 0));
     const tide = rows.find((r) => r.code === "@tide");
     assert.ok(keys.every((k) => k in tide.records));

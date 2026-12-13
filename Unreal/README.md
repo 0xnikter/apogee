@@ -2,7 +2,11 @@
 
 A native C++ spaceflight game for Apple Silicon. Fly a rocket from the Florida coast, dock in low Earth orbit, explore station modules, land on four worlds and race or fight other pilots. The launch and flight paths are designed for short game sessions. All scenes are rendered in real time.
 
-![Orbit with the station and Helix Citadel](Frames/Orbit.jpg)
+![Meridian waterfront](Frames/Meridian.jpg)
+
+## Meridian
+
+Choose **Play city battle** for a three-minute skirmish against three bots over the canals. **Multiplayer** opens the LAN lobby. Choose **Free roam → Choose a world** to explore and land.
 
 ## Fly the new fleet
 
@@ -27,7 +31,7 @@ Use **Tab → Invite on X** in native play or **T** at the end of a skirmish to 
 
 ## Meridian in one take
 
-Select **Choose a destination → Meridian**. In the hangar (**B**), choose **Kestrel**. Press **H** for a clean view and **L** to centre the camera. From the starting pad, hold **W** with no climb input to skim between the buoys and under the train. Press **Space** to brake. For a higher route, press **G** from the pad and the flight computer will climb above the lower bridge and stop near Prism Pier.
+Select **Free roam → Choose a world → Meridian**. In the hangar (**B**), choose **Kestrel**. Press **H** for a clean view and **L** to centre the camera. From the starting pad, hold **W** with no climb input to skim between the buoys and under the train. Press **Space** to brake. For a higher route, press **G** from the pad and the flight computer will climb above the lower bridge and stop near Prism Pier.
 
 ## First flight
 

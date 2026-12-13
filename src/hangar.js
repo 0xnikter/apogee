@@ -2265,6 +2265,182 @@ const hullBytes = new Map(),
   activeHulls = new Map(),
   fittings = new WeakMap();
 
+// Two reusable, tileable finishes for the imported hulls. The paint carries
+// service joins, grime and chipped edges. Brightwork uses fine brushed streaks
+// instead, so glazing and polished fairings never inherit the panel pattern.
+let wornEnamel, brushedAlloy;
+function flightFinish(brushed) {
+  const size = globalThis.matchMedia?.("(pointer: coarse)").matches
+    ? 512
+    : 1024;
+  const rand = random(brushed ? 813657 : 21961);
+  const c = document.createElement("canvas");
+  c.width = c.height = size;
+  const g = c.getContext("2d", { willReadFrequently: true });
+  g.fillStyle = brushed ? "#fafbff" : "#f5f3ef";
+  g.fillRect(0, 0, size, size);
+
+  // The repeated row and column align bilinear noise at both wrap seams.
+  const source = document.createElement("canvas");
+  function patina(n, strength) {
+    source.width = source.height = n + 1;
+    const context = source.getContext("2d");
+    const layer = context.createImageData(n + 1, n + 1);
+    const bytes = layer.data;
+    for (let j = 0; j <= n; j++)
+      for (let i = 0; i <= n; i++) {
+        const p = 4 * (j * (n + 1) + i),
+          q = 4 * ((j % n) * (n + 1) + (i % n));
+        const f = rand();
+        bytes[p] = brushed ? 37 : 62;
+        bytes[p + 1] = 48;
+        bytes[p + 2] = brushed ? 59 : 37;
+        bytes[p + 3] = p === q ? strength * f * f * f : bytes[q + 3];
+      }
+    context.putImageData(layer, 0, 0);
+    g.drawImage(source, 0.5, 0.5, n, n, 0, 0, size, size);
+  }
+  patina(13, brushed ? 9 : 35);
+  patina(49, brushed ? 12 : 42);
+  patina(183, brushed ? 13 : 47);
+  g.scale(size / 1024, size / 1024);
+  if (!brushed) {
+    // Gaps catch soot. Each service latch leaves a narrow downstream stain.
+    const rows = [0, 178, 313, 538, 762, 921, 1024];
+    for (let j = 1; j < rows.length; j++) {
+      const y = rows[j - 1],
+        h = rows[j] - y;
+      let x = 0;
+      while (x < 1024) {
+        let w = Math.floor(94 + rand() * 177);
+        if (1024 - x - w < 90) w = 1024 - x;
+        g.fillStyle = rand() < 0.52 ? "#61554912" : "#ffffff10";
+        g.fillRect(x, y, w, h);
+        g.fillStyle = "#3b363147";
+        g.fillRect(x, y, w, 1.3);
+        g.fillRect(x, y, 1.2, h);
+        g.fillStyle = "#ffffffcd";
+        g.fillRect(x + 2, y + 2, w - 3, 0.98);
+        g.fillRect(x + 2, y + 2, 0.98, h - 3);
+        if (rand() > 0.26) {
+          for (let offset of [9, w - 9]) {
+            const a = x + offset,
+              b = y + 8;
+            g.fillStyle = "#373332b0";
+            g.fillRect(a - 1, b - 1, 2.1, 2.1);
+            const run = 6 + rand() * 44;
+            const wash = g.createLinearGradient(a, b, a, b + run);
+            wash.addColorStop(0, "#46332061");
+            wash.addColorStop(1, "#735a3600");
+            g.fillStyle = wash;
+            g.fillRect(a - 1.6, b + 1, 3.8, run);
+          }
+        }
+        if (rand() < 0.43) {
+          g.strokeStyle = "#494f5a70";
+          g.lineWidth = 1.2;
+          g.strokeRect(x + 13, y + h - 36, 43, 21);
+          g.fillStyle = "#4748488c";
+          for (let i = 0; i < 5; i++)
+            g.fillRect(x + 17 + 5 * i, y + h - 31, 2, 11);
+          g.fillStyle = "#d6954b";
+          g.fillRect(x + 45, y + h - 30, 7, 3);
+        }
+        x += w;
+      }
+    }
+  }
+  for (let i = 0; i < (brushed ? 11700 : 6200); i++) {
+    const x = rand() * 1024,
+      y = rand() * 1024;
+    g.fillStyle =
+      i % 3 === 0 ? "#ffffffa1" : brushed ? "#3f546015" : "#48342826";
+    g.fillRect(
+      x,
+      y,
+      brushed ? 0.44 : 0.51 + rand() * 0.94,
+      1 + rand() ** 5 * (brushed ? 52 : 21),
+    );
+  }
+  if (!brushed)
+    for (let i = 0; i < 153; i++) {
+      const x = rand() * 1024,
+        y = rand() * 1024;
+      for (let j = 0; j < 12; j++) {
+        const a = x + rand() * 17,
+          b = y + rand() * 11;
+        g.fillStyle = "#1d27353d";
+        g.fillRect(a, b, 1.7, 1.5);
+        g.fillStyle = "#ffffff88";
+        g.fillRect(a, b + 1.6, 1.5, 0.9);
+      }
+    }
+  const map = new T.CanvasTexture(c);
+  map.colorSpace = T.SRGBColorSpace;
+  const surface = document.createElement("canvas");
+  surface.width = surface.height = 512;
+  const ctx = surface.getContext("2d");
+  ctx.drawImage(c, 0, 0, 512, 512);
+  const image = ctx.getImageData(0, 0, 512, 512);
+  // R is relief, G is microsurface roughness. Wear broadens highlights
+  // precisely where the underlying coating has been scored or oxidized.
+  for (let i = 0; i < image.data.length; i += 4) {
+    const value = image.data[i];
+    image.data[i + 1] = Math.min(255, 154 + (255 - value) * 1.31 + rand() * 19);
+  }
+  ctx.putImageData(image, 0, 0);
+  const relief = new T.CanvasTexture(surface);
+  for (const tex of [map, relief]) {
+    tex.wrapS = tex.wrapT = T.RepeatWrapping;
+    tex.anisotropy = size === 512 ? 1 : 4;
+  }
+  return { map, relief };
+}
+
+// Some authoring passes use solid-colour alloys and intentionally omit UVs.
+// A continuous oblique projection keeps the fine grain consistent across
+// bevels and avoids the dark all-zero texel or divergent per-vertex seams.
+function ageSurface(position, normal, uv, color, skin, textured, brushed) {
+  let hasUV = false;
+  for (let i = 0; i < uv.length; i++)
+    if (uv[i] !== 0) {
+      hasUV = true;
+      break;
+    }
+  const contrast = brushed
+    ? 0.069
+    : skin === 4
+      ? 0.204
+      : skin === 6
+        ? 0.081
+        : 0.152;
+  for (let i = 0, p = 0; i < position.length; i += 3, p += 2) {
+    const x = position[i],
+      y = position[i + 1],
+      z = position[i + 2];
+    if (!hasUV) {
+      uv[p] = x * 0.209 + y * 0.089 + 0.431;
+      uv[p + 1] = z * 0.226 - y * 0.116 + 0.219;
+    } else if (textured) {
+      uv[p] *= 1.37;
+      uv[p + 1] *= 1.37;
+    }
+    // Cooler patches around the intake, oxide downstream and contact shadow
+    // under the shell. Calculated once per vertex at decode, never per frame.
+    const lee = Math.max(0, -normal[i + 1] / 32767);
+    const tide =
+      0.5 +
+      0.5 * sin(x * 3.43 + y * 4.28 + sin(z * 3.14)) * cos(z * 2.39 - y * 1.84);
+    const exhaust = Math.min(1, Math.max(0, (z - 0.97) * 0.39));
+    const wear = contrast * (0.65 * tide + 0.68 * lee + 0.92 * exhaust);
+    color[i] = Math.round(color[i] * (1 - wear * (skin === 5 ? 1.21 : 0.88)));
+    color[i + 1] = Math.round(color[i + 1] * (1 - wear));
+    color[i + 2] = Math.round(
+      color[i + 2] * (1 - wear * (skin === 5 ? 0.62 : 1.08)),
+    );
+  }
+}
+
 function decodeHull(raw, skin) {
   const view = new DataView(raw);
   let at = 0;
@@ -2366,14 +2542,31 @@ function decodeHull(raw, skin) {
       name = "Canopy";
       mat = shared[glass];
     } else {
-      const map = texture === 1002 ? shared[shell].map : null;
+      const brushed = metalness > 0.59 || roughness < 0.18;
+      const exposed = texture === 1002 || metalness > 0.3 || skin === 6;
+      const finish = !exposed
+        ? null
+        : brushed
+          ? (brushedAlloy ??= flightFinish(true))
+          : (wornEnamel ??= flightFinish(false));
+      if (finish)
+        ageSurface(
+          position,
+          normal,
+          uv,
+          color,
+          skin,
+          texture === 1002,
+          brushed,
+        );
       mat = new T.MeshStandardMaterial({
         vertexColors: true,
         metalness,
-        roughness,
-        map,
-        bumpMap: map,
-        bumpScale: 0.00195,
+        roughness: finish ? Math.min(0.95, roughness * 1.32) : roughness,
+        map: finish?.map ?? null,
+        bumpMap: finish?.relief ?? null,
+        roughnessMap: finish?.relief ?? null,
+        bumpScale: brushed ? 0.0021 : 0.0057,
       });
       if (flags & 1) name = "Livery";
     }

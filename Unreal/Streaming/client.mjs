@@ -45,12 +45,12 @@ export function clientArgs(opts, index) {
   const remote = opts.join || index > 1
   const scene = remote
     ? '127.0.0.1:' + opts.game
-    : '/Engine/Maps/Entry?listen?Sector=3' + (opts.battle ? '?Battle=1' : '')
+    : '/Engine/Maps/Entry?listen?Sector=1' + (opts.battle ? '?Battle=1' : '')
   return [
     // Shipping ignores the startup map URL. The game's own arguments
     // preserve loopback hosting and travel across both package types.
     ...(opts.quick ? [] : [scene]),
-    '-Fly',
+    '-Fly', '-Sector=1',
     '-MULTIHOME=127.0.0.1',
     ...(opts.quick
       ? []

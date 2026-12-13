@@ -362,6 +362,17 @@ export function explore(scene, terrain, options, hooks) {
         pos.y = next.y;
       return;
     }
+    const flight = terrain.trafficContact?.(next, radius);
+    if (flight) {
+      hit(
+        Math.hypot(
+          vx - flight.dx * flight.speed,
+          vy,
+          vz - flight.dz * flight.speed,
+        ),
+      );
+      return;
+    }
     // Non-competitive worlds resolve contacts locally. A closing hull
     // gets a glancing rebound. Trials use ghost pilots and no blocking.
     for (const q of peers) {
@@ -469,6 +480,25 @@ export function explore(scene, terrain, options, hooks) {
   }
   return {
     step,
+    resumeAt(ship) {
+      // A completed or abandoned chase flows directly into flight, even if
+      // the player leaves high above the docks. Preserve a safe recovery pad.
+      const here = new V(ship.x, ship.y, ship.z);
+      if (
+        ship.respawn ||
+        !Number.isFinite(ship.x) ||
+        collision(here, radius) ||
+        here.y < ground(here.x, here.z) + clearance
+      )
+        return;
+      recover();
+      pos.copy(here);
+      p.yaw = ship.yaw;
+      p.pitch = ship.pitch;
+      p.speed = Math.min(17, ship.speed);
+      vx = Math.sin(p.yaw) * p.speed;
+      vz = -Math.cos(p.yaw) * p.speed;
+    },
     stopAssist() {
       assisted = false;
     },

@@ -19,6 +19,7 @@ const row = (id, label, detail, icon = ChevronRight) =>
 
 export function fieldGuide({
   planet,
+  night,
   title,
   modal,
   close,
@@ -34,7 +35,8 @@ export function fieldGuide({
 }) {
   const url = new URL(location.pathname, location.href);
   url.searchParams.set("world", planet);
-  const shareUrl = gameLink({ world: planet }),
+  if (night) url.searchParams.set("night", "1");
+  const shareUrl = gameLink({ world: planet, night }),
     text = "Meet me in " + title + " in APOGEE. Let’s fly together.";
   function pilots() {
     const me = contacts()[0];

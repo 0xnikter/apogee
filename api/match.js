@@ -239,7 +239,7 @@ async function event(db, owner, b) {
     "SELECT state FROM apogee.matches WHERE code=$1 AND private AND cardinality(members)=0";
   if (b.op === "live_join") {
     await db.query(
-      "INSERT INTO apogee.matches(code,private,members,state) VALUES($1,true,'{}',$2) ON CONFLICT DO NOTHING",
+      "INSERT INTO apogee.matches(code,private,members,state,sector) VALUES($1,true,'{}',$2,'metro') ON CONFLICT DO NOTHING",
       [SLOT, pack(newLive(Date.now()))],
     );
   } else if (b.op !== "live_leave" && !(b.op === "live_tick" && b.control)) {
@@ -278,8 +278,8 @@ async function event(db, owner, b) {
   const out = liveUpdate(g, id, b, Date.now());
   if (out.error) throw new MatchError(out.status, out.error);
   await db.query(
-    "UPDATE apogee.matches SET touched=clock_timestamp(), state=$2 WHERE code=$1",
-    [SLOT, pack(g)],
+    "UPDATE apogee.matches SET touched=clock_timestamp(), state=$2, sector=$3 WHERE code=$1",
+    [SLOT, pack(g), g.sector],
   );
   return out;
 }

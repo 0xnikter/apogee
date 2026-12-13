@@ -82,6 +82,27 @@ void AApogeePilot::Review(float Dt){
     // One uninterrupted flight with normal thrust, clearance and contact
     // handling. Capture only in a local development run at 30 fixed fps.
     // Reproducible, controller-driven camera passes for a development build.
+    static const bool HarborReview=FParse::Param(FCommandLine::Get(),TEXT("HarborReview"));
+    if(HarborReview&&GetNetMode()==NM_Standalone&&Seat>=0){
+        auto* Stage=GetWorld()->GetAuthGameMode<AApogeeMode>();
+        if(!Stage||FScreenshotRequest::IsScreenshotRequested())return;
+        const int F=ReviewStep++;
+        auto Grab=[](FString Name){
+            const FString Dir=FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()/TEXT("Review"));
+            IFileManager::Get().MakeDirectory(*Dir,true);
+            FScreenshotRequest::RequestScreenshot(Dir/Name,false,false,false);
+        };
+        if(F==84)Grab(TEXT("HarborHome.png"));
+        if(F==87)Handle(3);
+        if(F==120)Grab(TEXT("HarborShips.png"));
+        if(F==127)Handle(121);
+        if(F==185)Grab(TEXT("HarborBattle.png"));
+        if(F==207){Handle(101);bClean=true;}
+        if(F>=233&&F<347)Stage->Sim.keys[Seat]={0,0,0,.37f};
+        if(F==308)Grab(TEXT("HarborDistrict.png"));
+        if(F>353)FPlatformMisc::RequestExit(false);
+        return;
+    }
     static const bool FleetPass=FParse::Param(FCommandLine::Get(),TEXT("FleetPass"));
     if(FleetPass&&GetNetMode()==NM_Standalone&&Seat>=0){
         auto* Stage=GetWorld()->GetAuthGameMode<AApogeeMode>();

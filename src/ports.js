@@ -50,14 +50,14 @@ const themes = {
     cloth: [0xe4491e, 0x108286, 0x8c1f3a, 0xe7be63, 0x287a95],
   },
   metro: {
-    accent: 0xff4ca6,
-    guide: 0x41ffff,
+    accent: 0xd98042,
+    guide: 0x85e2ef,
     light: 0xffdeb7,
-    body: 0x405270,
-    shell: 0xd9e6f4,
-    frame: 0x161b38,
+    body: 0x3e4d56,
+    shell: 0x95a3a6,
+    frame: 0x202935,
     shade: 0x182141,
-    cloth: [0xfd4083, 0x947dff, 0xffac2d, 0x19edb9, 0x95baff],
+    cloth: [0xfaaa63, 0x99dbf4, 0xffab5d, 0x80e8d1, 0xef9276],
   },
   tide: {
     accent: 0x66ffc8,
@@ -197,7 +197,41 @@ function kit() {
     if (!library.has(key)) library.set(key, make());
     return library.get(key);
   }
+  // Project welded sheet metal in metres on every side of the kit.
+  const plating = texture(512, 512, (c, w, h) => {
+    let seed = 327685;
+    const random = () =>
+      (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+    c.fillStyle = "#3c444b";
+    c.fillRect(0, 0, w, h);
+    for (let i = 0; i < 8; i++)
+      for (let j = 0; j < 4; j++) {
+        const n = Math.floor(201 + 48 * random());
+        c.fillStyle = "rgb(" + n + "," + n + "," + n + ")";
+        c.fillRect(128 * j, 64 * i, 126, 62);
+        c.fillStyle = "#ffffff91";
+        c.fillRect(128 * j, 64 * i, 125, 1);
+        for (const a of [5, 118])
+          for (const b of [5, 55]) {
+            c.fillStyle = "#68747a";
+            c.fillRect(128 * j + a, 64 * i + b, 2, 2);
+          }
+        if (random() > 0.54) {
+          c.fillStyle = "#58636c";
+          for (let k = 0; k < 8; k++)
+            c.fillRect(j * 128 + 96 + k * 3, i * 64 + 25, 1.9, 12);
+        }
+      }
+    for (let i = 0; i < 6000; i++) {
+      c.fillStyle = i % 2 ? "#34333224" : "#ffffff34";
+      c.fillRect(random() * 512, random() * 512, 1 + random() * 11, 1);
+    }
+  });
+  plating.wrapS = plating.wrapT = T.RepeatWrapping;
   const steel = new T.MeshStandardMaterial({
+    map: plating,
+    bumpMap: plating,
+    bumpScale: 0.0018,
     vertexColors: true,
     metalness: 0.27,
     roughness: 0.511,
@@ -328,6 +362,19 @@ function kit() {
           shape.setAttribute("position", new T.Float32BufferAttribute(xyz, 3));
           shape.setAttribute("normal", new T.Float32BufferAttribute(normal, 3));
           shape.setAttribute("color", new T.Float32BufferAttribute(color, 3));
+          if (mat === steel) {
+            const uv = [];
+            for (let i = 0; i < xyz.length; i += 3) {
+              const ax = Math.abs(normal[i]),
+                ay = Math.abs(normal[i + 1]),
+                az = Math.abs(normal[i + 2]);
+              uv.push(
+                (ax > az && ax > ay ? xyz[i + 2] : xyz[i]) * 0.184,
+                (ay > ax && ay > az ? xyz[i + 2] : xyz[i + 1]) * 0.184,
+              );
+            }
+            shape.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
+          }
           shape.setIndex(index);
           g.add(new T.Mesh(shape, mat));
         }
@@ -926,7 +973,13 @@ export function buildPorts(scene, planet, terrain) {
     alphaTest: 0.005,
   });
   const deckMap = deckTexture(t),
-    topSurface = new T.MeshBasicMaterial({ map: deckMap });
+    topSurface = new T.MeshStandardMaterial({
+      map: deckMap,
+      metalness: 0.22,
+      roughness: 0.65,
+      bumpMap: deckMap,
+      bumpScale: 0.002,
+    });
   const deckShape = new T.CircleGeometry(radius - 0.024, 48).rotateX(-PI / 2);
   const beaconMap = crest(t),
     shaft = beaconMaterial(t);
@@ -997,7 +1050,8 @@ export function buildPorts(scene, planet, terrain) {
     beacon.position.set(side * hub, topY + 9.32, 0);
     group.add(beacon);
     const light = new T.Mesh(field, shaft);
-    light.position.set(side * hub, topY + 7.13, 0);
+    light.scale.set(0.39, 0.66, 0.39);
+    light.position.set(side * hub, topY + 4.65, 0);
     group.add(light);
 
     const motion = new T.Group();
@@ -1048,15 +1102,19 @@ export function buildPorts(scene, planet, terrain) {
       group.visible = dist < 433;
       if (!group.visible) continue;
       const phase = time + id * 13.364;
+      const clean =
+        typeof document !== "undefined" &&
+        document.body?.classList?.contains("cinema");
+      beacon.visible = !clean;
       beacon.material.opacity =
         Math.min(1, (433 - dist) / 173) *
         (0.941 + 0.059 * Math.cos(phase * 3.49));
-      beacon.scale.setScalar(Math.max(6.7, dist * 0.079));
+      beacon.scale.setScalar(Math.min(11, Math.max(2.1, dist * 0.042)));
       beacon.position.y = topY + 9.02 + Math.sin(phase * 1.624) * 0.571;
       shadow.visible = dist < 233;
       motion.visible = dist < 214;
       sign.visible = dist < 179;
-      light.visible = dist < 349;
+      light.visible = !clean && dist < 218;
       if (!motion.visible) continue;
       rotor.rotation.y = phase * (planet === "dust" ? 0.756 : 1.074);
       const a = phase * (planet === "tide" ? 0.388 : 0.515);

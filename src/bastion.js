@@ -38,7 +38,7 @@ function surface() {
         }
         return;
       }
-      tone = Math.floor(149 + rand() * 99);
+      tone = Math.floor(167 + rand() * 78);
       ctx.fillStyle = "rgb(" + tone + "," + tone + "," + tone + ")";
       ctx.fillRect(x + 1, y + 1, sx - 1, sy - 1);
       if (rand() > 0.74 && sx > 15 && sy > 11) {
@@ -52,6 +52,18 @@ function surface() {
           for (let j = 0; j < 2; j++)
             ctx.fillRect(x + 2 + (sx - 5) * i, y + 2 + (sy - 5) * j, 1.3, 1.2);
       }
+      if (sx > 20 && sy > 18 && rand() < 0.43) {
+        ctx.fillStyle = "#384656";
+        ctx.fillRect(x + 5, y + 5, sx - 12, sy - 10);
+        ctx.fillStyle = "#8c9aaa";
+        for (let k = 0; k < 3; k++)
+          ctx.fillRect(
+            x + 5 + (k * (sx - 13)) / 3,
+            y + 6,
+            (sx - 14) / 3 - 1,
+            sy - 14,
+          );
+      }
       ctx.fillStyle = "#ffffffe5";
       ctx.fillRect(x + 1, y + 1, sx - 1, 1);
     }
@@ -63,15 +75,39 @@ function surface() {
     }
   });
   tex.wrapS = tex.wrapT = T.RepeatWrapping;
+  tex.anisotropy = 6;
+  // A second independent scale of recessed bays. The layout is read by
+  // both the albedo and tangent-space material response.
+  const windows = bitmap(1024, 1024, (ctx, w, h) => {
+    ctx.fillStyle = "#010206";
+    ctx.fillRect(0, 0, w, h);
+    for (let y = 4; y < 1024; y += 8) {
+      if (rand() < 0.43) continue;
+      for (let x = 3; x < 1024;) {
+        const len = Math.floor(rand() * 11 + 3);
+        const color = rand() < 0.87 ? "#b5e3ff" : "#ffba7d";
+        for (let i = 0; i < len; i++) {
+          ctx.fillStyle = rand() < 0.26 ? "#142d4f" : color;
+          ctx.fillRect(x + 5 * i, y, 2 + rand(), 1.42);
+        }
+        x += 5 * len + 16 + Math.floor(rand() * 85);
+      }
+    }
+  });
+  windows.wrapS = windows.wrapT = T.RepeatWrapping;
+  windows.anisotropy = 4;
   const deck = new T.MeshStandardMaterial({
     color: 0xffffff,
     vertexColors: true,
     map: tex,
     bumpMap: tex,
-    bumpScale: 0.009,
-    emissive: 0x13181f,
+    bumpScale: 0.006,
+    emissiveMap: windows,
+    emissive: 0xffe6c6,
+    emissiveIntensity: 1.55,
+    roughnessMap: tex,
     metalness: 0.27,
-    roughness: 0.58,
+    roughness: 0.83,
     side: T.DoubleSide,
   });
   const trim = new T.MeshStandardMaterial({
@@ -347,6 +383,65 @@ function shell(deck, trim, lamp, small) {
           Math.cos(lat) * (eye.x * Math.sin(u) + eye.z * Math.cos(u)) +
           eye.y * Math.sin(lat);
         if (dot > 0.922) continue;
+        // Terraces cast a silhouette at grazing angles. Two nested
+        // setbacks leave narrow service galleries and docking lights.
+        if (!small && (row * 23 + col * 13) % 6 === 1) {
+          const l = u - half * 0.9,
+            right = u + half * 0.87,
+            y0 = lo + 0.13 * height,
+            y1 = hi - 0.12 * height;
+          const depth = 0.031 + 0.022 * random();
+          const block = (left, right, low, high, rad, col) => {
+            patch(deck, left, right, low, high, rad, col, random(), random());
+            for (const [a, b] of [
+              [
+                [left, low],
+                [right, low],
+              ],
+              [
+                [right, low],
+                [right, high],
+              ],
+              [
+                [right, high],
+                [left, high],
+              ],
+              [
+                [left, high],
+                [left, low],
+              ],
+            ]) {
+              const idx = trim.p.length / 3;
+              for (const [ang, theta] of [a, b]) {
+                for (const size of [r - 0.006, rad]) {
+                  const c = Math.cos(theta),
+                    s = Math.sin(theta);
+                  trim.point(ang, size * c, size * s, c, s, carbon, 0, 0);
+                }
+              }
+              trim.i.push(idx, idx + 1, idx + 2, idx + 1, idx + 3, idx + 2);
+            }
+          };
+          block(l, right, y0, y1, r + depth, color);
+          block(
+            l + 0.002,
+            u + 0.003,
+            y0 + 0.051 * height,
+            y1 - 0.19 * height,
+            r + depth + 0.012,
+            armor,
+          );
+          patch(
+            lamp,
+            l + 0.001,
+            right - 0.001,
+            y1 - 0.15 * height,
+            y1 - 0.127 * height,
+            r + depth + 0.003,
+            ice,
+          );
+          continue;
+        }
         const style = Math.floor(random() * 11);
         if (style === 1) {
           patch(

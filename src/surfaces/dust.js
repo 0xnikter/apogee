@@ -187,15 +187,28 @@ void main(){
   float farDetail=1.-smoothstep(83.,255.,dist);
   rock*=bands*(.63+.52*fine.r+.168*line*farDetail);
   rock*=mix(.78+.46*erosion.r,.481+.493*erosion.r+.184*cracks+.18*gullies,farDetail);
-  float relief=(.38*line+.25*seam+.39*gullies+.75*cracks+grit.r*1.29)*stone*farDetail;
+  // Thin bedding and narrow iron-rich deposits cut through the wider beds.
+  float shale=sin(height*2.35+fine.g*4.8);
+  float shelf=smoothstep(.57,.98,shale)*(1.-smoothstep(.97,1.,shale));
+  float vein=smoothstep(.80,.99,cos(height*1.13+erosion.b*4.));
+  rock*=1.+farDetail*(shelf*.23-vein*.31+.13*(fractures.b-.5));
+  rock+=vec3(.14,.07,.029)*shelf*smoothstep(.38,.57,erosion.r)*farDetail;
+  // Wind folds the fine ripples around larger crescents. Mipmapped grain
+  // and a footprint filter prevent the bright crests from strobing at speed.
+  float phase=p.x*1.64+p.z*4.46+coarse.g*41.+fine.b*5.7+sin(p.x*.62+fine.g*3.);
+  float wave=sin(phase)+.26*sin(phase*2.+.91);
+  float ripples=(1.-smoothstep(.6,2.7,fwidth(phase)))*(.31+.69*smoothstep(.32,.68,coarse.b));
+  float grains=texture2D(grain,st*.032).a-.5;
+  float relief=(.38*line+.25*seam+.39*gullies+.75*cracks+grit.r*1.29+.5*shelf-.23*vein)*stone*farDetail;
+  relief+=(1.-stone)*(.32*wave*ripples+.23*grains+.54*grit.b)*farDetail;
   vec3 dx=dFdx(p),dy=dFdy(p);
   vec3 a=cross(dy,n),b=cross(n,dx);
   float det=dot(dx,a);
   vec3 grad=dFdx(relief)*a+dFdy(relief)*b;
   n=normalize(max(abs(det),.00001)*n-.062*sign(det)*grad);
   vec3 sand=mix(vec3(.421,.104,.028),vec3(1.056,.596,.288),coarse.r*.65+fine.g*.35);
-  float wave=sin(p.x*2.39+p.z*5.37+coarse.r*68.+fine.g*8.);
-  sand*=1.+wave*.108*(1.-smoothstep(34.,89.,dist));
+  sand*=1.+wave*ripples*.132+grains*.42*farDetail;
+  sand=mix(sand,sand*vec3(.44,.33,.31),smoothstep(.22,.41,grains)*.72);
   vec3 base=mix(sand,rock,stone)*strata.z;
   base*=.69+.38*coarse.r+.18*fine.b+(grit.r+grit.a-1.)*.37*farDetail;
   vec2 suv=(p.xz-p.y*sunAxis.xz/sunAxis.y-shadowOrigin)/${span}.+.5;
@@ -278,7 +291,7 @@ function makeTile(ix, iz, seed, dress, height, surface) {
         indices.push(a, a + row, c, c, a + row, c + row);
       }
   }
-  const steps = 24;
+  const steps = 32;
   for (let i = 0; i <= steps; i++)
     for (let j = 0; j <= steps; j++) {
       const x = ox + (j * tileSize) / steps,
@@ -491,6 +504,54 @@ function makeTile(ix, iz, seed, dress, height, surface) {
     if (Math.hypot(x - 18, z + 1728) < 42) continue;
     cliff(x, z, r, r * (0.5 + rand()), r * (0.5 + rand() * 0.72), 0);
   }
+  // Fans of chipped gravel sit in the existing near-only index range.
+  // The mesh shares its terrain vertices' exact height at each lattice cell.
+  const unit = tileSize / steps;
+  for (let i = 0; i < 42; i++) {
+    const ox1 = ox + rand() * tileSize,
+      oz1 = oz + rand() * tileSize;
+    for (let k = 0; k < 8; k++) {
+      const x = ox1 + (rand() - 0.5) * 12,
+        z = oz1 + (rand() - 0.5) * 6;
+      if (
+        x < ox ||
+        x >= ox + tileSize ||
+        z < oz ||
+        z >= oz + tileSize ||
+        Math.hypot(x - 18, z + 1728) < 40
+      )
+        continue;
+      const u = (x - ox) / unit,
+        v = (z - oz) / unit,
+        a = u % 1,
+        b = v % 1;
+      const row = steps + 1,
+        base = Math.floor(v) * row + Math.floor(u);
+      const read = (offset) => vertices[(base + offset) * 3 + 1];
+      const y =
+        a + b <= 1
+          ? read(0) * (1 - a - b) + read(1) * a + read(row) * b
+          : read(row + 1) * (a + b - 1) +
+            read(1) * (1 - b) +
+            read(row) * (1 - a);
+      const r = 0.055 + rand() ** 3 * 0.36,
+        start = vertices.length / 3,
+        tint = 0.36 + 0.64 * rand();
+      vertex(x + r * 0.16, y + r * 0.48, z, 1, 1, tint);
+      for (let j = 0; j < 5; j++) {
+        const angle = ((j + rand() * 0.32) * TAU) / 5;
+        vertex(
+          x + Math.cos(angle) * r * 1.2,
+          y - r * 0.21,
+          z + Math.sin(angle) * r * 0.83,
+          1,
+          0.43,
+          tint,
+        );
+        indices.push(start, start + ((j + 1) % 5) + 1, start + j + 1);
+      }
+    }
+  }
   const geometry = new T.BufferGeometry();
   geometry.setAttribute("position", new T.Float32BufferAttribute(vertices, 3));
   geometry.setAttribute("geology", new T.Float32BufferAttribute(channels, 3));
@@ -560,12 +621,21 @@ export function buildSurface(scene, seed = 1) {
     const u = x - 18,
       v = z + 1728;
     const fade = smooth((u * u + v * v - 1444) / 4840);
+    const wind =
+      x * 0.047 +
+      z * 0.087 +
+      1.4 * Math.sin(x * 0.036 + phase) +
+      0.84 * Math.sin(z * 0.039 - x * 0.018);
+    const dune =
+      (Math.sin(wind) + 0.26 * Math.sin(2 * wind + 0.8)) *
+      (0.48 + 2.2 * smooth((Math.abs(x - course(z)) - 18) / 74));
     return (
       fade *
       (Math.sin(0.026 * x + 0.016 * z + phase) * 1.63 +
         Math.sin(z * 0.038 - 0.014 * x) * 1.29 +
         Math.sin(x * 0.071 + z * 0.051) * 0.5 +
-        Math.sin(z * 0.009) * 2.12)
+        Math.sin(z * 0.009) * 2.12 +
+        dune)
     );
   }
 

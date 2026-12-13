@@ -1,4 +1,5 @@
 import * as T from "three";
+import { towers, harborRay } from "../lib/harbor.js";
 import { direction, RADIUS, RANGE, ranking } from "../lib/matchPhysics.js";
 const V = T.Vector3;
 const orange = "#ff9966",
@@ -123,6 +124,22 @@ export function instruments(canvas, radar) {
         const [x, y] = v(active.x, active.z);
         disk(r, x, y, 4.7, "#ffbc67", "#352203");
       }
+    } else if (p.sector === "metro") {
+      r.save();
+      r.rotate(-p.yaw);
+      r.scale(k, k);
+      if (!big) r.translate(-p.x, -p.z);
+      disk(r, 0, 0, RADIUS, null, "#6ee9f983", 1 / k);
+      for (const tower of towers) {
+        r.fillStyle = tower.top >= p.y ? "#95bcce8c" : "#95bcce34";
+        r.fillRect(
+          tower.x - tower.w,
+          tower.z - tower.d,
+          2 * tower.w,
+          2 * tower.d,
+        );
+      }
+      r.restore();
     } else {
       const [x, y] = v(0, 0);
       disk(r, x, y, k * 30, "#8395ac60", "#acb6bd93");
@@ -242,6 +259,12 @@ export function instruments(canvas, radar) {
       if (q.id === p.id || q.respawn) continue;
       const diff = new V(q.x, q.y, q.z).sub(origin),
         distance = diff.length();
+      if (
+        !course &&
+        p.sector === "metro" &&
+        harborRay(p, diff.clone().normalize(), distance) < distance - 0.1
+      )
+        continue;
       const angle = aim.angleTo(diff);
       const obj = new V(q.x, q.y, q.z).project(camera);
       const x = (obj.x + 1) * midX,
@@ -267,7 +290,7 @@ export function instruments(canvas, radar) {
       if (course) {
         const beacon = q.id === "gate";
         if (!beacon && !isLock && distance > 550) continue;
-        if (beacon && course.racing) {
+        if (beacon && course.racing && !course.pursuit) {
           if (distance > 80) {
             c.fillStyle = aqua;
             c.fillText(

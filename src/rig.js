@@ -88,7 +88,7 @@ export function rig(camera, planet) {
     );
     pitch = ease(
       pitch,
-      held ? tilt : surface ? 0 : p.pitch,
+      held ? tilt : p.pursuit ? p.sightline * 0.86 : surface ? 0 : p.pitch,
       dt,
       held ? 0.07 : 0.155,
     );
@@ -120,8 +120,11 @@ export function rig(camera, planet) {
     } else {
       if (w) focus.y += 1.07;
       const dist =
-        (w ? 4.65 : bike ? 8.35 : 12.3) * (portrait ? (w ? 1.24 : 1.42) : 1);
-      const height = w ? 1.18 : dist * (bike ? 0.315 : surface ? 0.29 : 0.236);
+        (w ? 4.65 : bike ? 8.35 : p.pursuit ? 14.1 : 12.3) *
+        (portrait ? (w ? 1.24 : 1.42) : 1);
+      const height = w
+        ? 1.18
+        : dist * (bike ? 0.315 : p.pursuit ? 0.417 : surface ? 0.29 : 0.236);
       arm.set(0, height, dist).applyQuaternion(camera.quaternion);
       let extent = 1;
       if (race) {
@@ -143,7 +146,17 @@ export function rig(camera, planet) {
           camera.rotateX(-Math.atan2(diff, dist * armLength));
         }
       }
-      camera.rotateX(flyby ? -0.26 : w ? -0.162 : surface ? -0.135 : -0.059);
+      camera.rotateX(
+        flyby
+          ? -0.26
+          : w
+            ? -0.162
+            : p.pursuit
+              ? -0.209
+              : surface
+                ? -0.135
+                : -0.059,
+      );
     }
     first = false;
     return { x: wrap(p.yaw - yaw), y: pitch - (surface ? 0 : p.pitch) };
