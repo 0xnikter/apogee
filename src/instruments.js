@@ -61,7 +61,20 @@ export function instruments(canvas, radar) {
     r.lineTo(0, -a);
     r.stroke();
     blips = [];
-    const k = (a - 9) / (course ? 430 : big ? RADIUS : 223);
+    const k =
+      (a - 9) /
+      (course
+        ? course.racing
+          ? 430
+          : big
+            ? Math.max(
+                200,
+                ...course.points.map((q) => Math.hypot(q.x - p.x, q.z - p.z)),
+              )
+            : 130
+        : big
+          ? RADIUS
+          : 223);
     const v = (x, z) => {
       let dx = x - (big && !course ? 0 : p.x),
         dz = z - (big && !course ? 0 : p.z);
@@ -78,20 +91,37 @@ export function instruments(canvas, radar) {
     r.lineTo(mx + 2 * a, my - 2.85 * a);
     r.fill();
     if (course) {
+      if (course.path?.length) {
+        r.beginPath();
+        r.moveTo(mx, my);
+        for (const q of course.path) {
+          r.lineTo(...v(q.x, q.z));
+          if (!big && Math.hypot(q.x - p.x, q.z - p.z) > 130) break;
+        }
+        r.setLineDash([3, 3]);
+        r.strokeStyle = "#ffcf96";
+        r.lineWidth = 1.65;
+        r.stroke();
+        r.setLineDash([]);
+      }
+      const active = course.target;
       for (let i = course.n; i < course.points.length; i++) {
         const g = course.points[i],
           d = Math.hypot(g.x - p.x, g.z - p.z);
-        if (d > 460 && i !== course.n) continue;
+        const here = active === g;
+        if (!here && !big && d > (course.racing ? 425 : 130)) continue;
         const [x, y] = v(g.x, g.z);
-        disk(
-          r,
-          x,
-          y,
-          i === course.n ? 5 : 3,
-          null,
-          i === course.n ? aqua : "#f7faff80",
-          2,
-        );
+        disk(r, x, y, here ? 5 : 3, null, here ? "#ffc88b" : "#dcecffb0", 1.65);
+        if (!course.racing && big) {
+          r.font = "11px Mono";
+          r.textAlign = x > 0 ? "right" : "left";
+          r.fillStyle = here ? "#ffc88b" : white;
+          r.fillText(g.name, x + (x > 0 ? -9 : 9), y + 9);
+        }
+      }
+      if (active && !course.points.includes(active)) {
+        const [x, y] = v(active.x, active.z);
+        disk(r, x, y, 4.7, "#ffbc67", "#352203");
       }
     } else {
       const [x, y] = v(0, 0);
@@ -151,6 +181,11 @@ export function instruments(canvas, radar) {
       mobile = w < 700;
     c.clearRect(0, 0, w, h);
     if (document.body.classList.contains("cinema")) return;
+    if (course) {
+      if (p.walker)
+        p = { ...p, ...p.walker, pitch: 0, yaw: -camera.rotation.y };
+      players = players.map((q) => (q.walker ? { ...q, ...q.walker } : q));
+    }
     map(p, players, course, lock);
     if (hurt > 0) {
       const shade = c.createRadialGradient(
@@ -195,11 +230,13 @@ export function instruments(canvas, radar) {
     const aim = new V(f.x, f.y, f.z);
     let locked = false,
       near = null;
-    const items = course
-      ? course.target
-        ? [{ ...course.target, id: "gate", name: "Gate " + (course.n + 1) }]
-        : []
-      : players;
+    const items = course ? [...players] : players;
+    if (course?.target)
+      items.unshift({
+        ...course.target,
+        id: "gate",
+        name: course.target.name || "Gate " + (course.n + 1),
+      });
     const labels = [];
     for (const q of items) {
       if (q.id === p.id || q.respawn) continue;
@@ -210,22 +247,61 @@ export function instruments(canvas, radar) {
       const x = (obj.x + 1) * midX,
         y = (1 - obj.y) * midY;
       const isLock = lock === q.id;
-      const color = course || isLock ? aqua : q.bot ? orange : red;
-      const score = (isLock ? -10000 : 0) + angle * 40 + distance;
+      const color =
+        q.id === "gate"
+          ? "#ffd891"
+          : course || isLock
+            ? aqua
+            : q.bot
+              ? orange
+              : red;
+      const score =
+        (isLock ? -50000 : q.id === "gate" ? -15000 : 0) +
+        angle * 40 +
+        distance;
       const clear =
         obj.z > 0 && obj.z < 1 && x > 30 && x < w - 30 && y > 65 && y < h - 74;
       const el = { x, y, distance, q, isLock, angle, clear, color, score };
       if (!near || score < near.score) near = el;
       if (!clear) continue;
       if (course) {
-        if (distance > 80) {
-          c.fillStyle = aqua;
-          c.fillText(
-            Math.round(distance) + " m",
-            x,
-            Math.min(h - 45, y + 25 + (h * 10) / distance),
-          );
+        const beacon = q.id === "gate";
+        if (!beacon && !isLock && distance > 550) continue;
+        if (beacon && course.racing) {
+          if (distance > 80) {
+            c.fillStyle = aqua;
+            c.fillText(
+              Math.round(distance) + " m",
+              x,
+              Math.min(h - 45, y + 25 + (h * 10) / distance),
+            );
+          }
+          continue;
         }
+        if (beacon && distance < 4) continue;
+        const u = Math.min(w - 78, Math.max(78, x)),
+          v = Math.max(
+            88,
+            y - Math.min(104, 15 + (h * (q.walker ? 2.45 : 3.3)) / distance),
+          );
+        if (
+          !isLock &&
+          labels.some(([a, b]) => Math.abs(u - a) < 102 && Math.abs(v - b) < 25)
+        )
+          continue;
+        labels.push([u, v]);
+        c.fillStyle = color;
+        c.strokeStyle = color;
+        c.fillText(
+          q.name + " · " + (q.ping || Math.round(distance) + " m"),
+          u,
+          v - 6,
+        );
+        c.beginPath();
+        c.moveTo(u - 4, v);
+        c.lineTo(u, v + 4);
+        c.lineTo(u + 4, v);
+        c.stroke();
         continue;
       }
       if (
@@ -282,7 +358,11 @@ export function instruments(canvas, radar) {
       c.fill();
       c.restore();
       c.fillStyle = white;
-      c.fillText(near.q.name, x - 22 * rx, y + 22);
+      c.fillText(
+        near.q.name,
+        Math.max(70, Math.min(w - 70, x - 22 * rx)),
+        y + 22,
+      );
     }
     if (!course) {
       const target = aim.multiplyScalar(81).add(origin).project(camera);

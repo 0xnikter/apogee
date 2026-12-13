@@ -8,18 +8,30 @@ Pick Kestrel, Vesper or Atlas. Paint the hull and choose a speed, shield or agil
 
 Up to eight pilots fly in each room. Labeled bots fill the field until five ships are flying and give way to new arrivals. Steer into range, hold fire and keep moving. The first to 10 eliminations or the leader after three minutes wins. Human kills earn 20 XP, bots 10 and winning 50. Every 100 XP advances a level. Bot practice works offline after the assets have loaded and awards no account XP. Collisions with the central station or another ship destroy your hull. A respawn gives two seconds of protection.
 
-**Worlds** opens timed flights on [Meridian](https://apogee-sim.vercel.app/?world=metro), [Caldera](https://apogee-sim.vercel.app/?world=dust) and [Pelagos](https://apogee-sim.vercel.app/?world=tide). Each streams scenery as you move. Reach 14 gates, land automatically and take off again to explore. Missing a gate or crashing costs three seconds. Guided flights are unranked. Ranked times come from clients with a server elapsed-time check. Leaderboards are meant for friendly competition. Other pilots on a course appear as coarse position markers and ghost ships. For ship collisions and PvP, enter an arena.
+## Open worlds
+
+Start with **Free roam** or **Worlds**. Pick a [Caldera hoverbike](https://apogee-sim.vercel.app/?world=dust), [Meridian interceptor](https://apogee-sim.vercel.app/?world=metro) or [Pelagos submersible](https://apogee-sim.vercel.app/?world=tide). Each of the three ship slots and the selected paint in the hangar also change your surface vehicle. Terrain streams as you move.
+
+* **Play together.** Select the pilot count below the radar. Invite a friend to the same public world. Use **Meet** to approach a pilot before taking a contract or **Track** to follow them. Send a short radio message to nearby pilots. Select the same story and work at a terminal together. One pilot can tune the first dial and another can finish the others. Both press **Transmit**. Each pilot keeps an independent checkpoint. Free roam uses local vehicle collisions and has no competitive damage awards. For combat enter the arena.
+* **Try a mission.** In Caldera select **Explore → The lost convoy**. Drive to Kite Market along the route on the radar, or press **Guide**. Steering cancels guidance. Dock, exit, walk to the lit terminal, select **Connect** and rotate the needles onto the orange markers. Transmit, board again, and take off. The remaining stages involve scanning at low speed, field work and transport. Each world has its own story and a five-stop supply run. Local credits unlock faster charging at 150 CR. Contracts, credits and charging upgrades stay in this browser on this domain. Account XP comes from combat.
+* **Explore freely.** Track a landing site or travel to its approach from **Explore**. Land on clear ground, walk, jump, board and depart. Use **Escape → Recover vehicle** if stranded. Fast travel pauses during contracts. **M** switches worlds. Return to the hangar to change gear.
+* **Race.** Select **Explore → Time trial**. Reach 14 gates and land automatically. A crash or missed gate costs three seconds. Guided flights are unranked. Ranked times come from clients with a server elapsed-time check. Leaderboards are meant for friendly competition.
 
 | Input | Arena and Worlds |
 | --- | --- |
-| WASD, arrows, drag or virtual stick | Turn or pitch |
-| Space or primary mouse button | Fire in a battle |
-| Shift, wheel, + or − | Boost or adjust throttle |
-| C, drag, L | Toggle cockpit, look around, recenter |
-| R, B | Expand the radar or see scores |
-| Esc, M | Flight menu or travel |
-| G, X, K in Worlds | Guided flight, free flight, flyby camera |
-| H | Hide or restore instruments. Double-tap also restores them |
+| W / S | Accelerate or brake, reverse in free roam |
+| A / D or left / right | Steer |
+| Up / down or E / Q | Rise or descend in free roam, pitch in races and battles |
+| Drag / L / Y | Look independently, recenter, lock or release the view |
+| Space | Land, depart, jump on foot, or fire in battle |
+| F in Worlds | Exit, board, or use a nearby terminal |
+| Shift or wheel | Boost or adjust cruise throttle |
+| C / H | Toggle first person or hide instruments |
+| R / B | Expand the radar or see pilots and scores |
+| Esc / M / J | Flight menu, travel, contracts in Worlds |
+| G / X / K in Worlds | Toggle guidance, leave a trial, flyby view |
+
+On a touchscreen use the stick for movement. Swipe the view to look around and use the right-hand controls for boost and altitude. Double-tap to return from cinema mode.
 
 ## Launch and exploration
 
@@ -56,7 +68,9 @@ The game includes touch controls. Use the settings panel to reduce graphics qual
 
 Choose **Navigation → World builder** to make a planet, preview its surface, atmosphere, size and rings, and save it locally. Select **Share with other pilots** to publish a planet. To remove it from the shared universe, edit it in the same browser and clear the checkbox. Export and import move private copies of planet definitions as JSON. Imports receive new IDs and never take over someone else's shared planet.
 
-The two production origins use one Neon Postgres backend. Shared planet definitions and nearby pilots refresh about every three seconds during flight. Navigation lists up to 200 recent shared worlds. Radar lists up to 48 pilots. The outer ring shows other destinations. The inner area shows nearby contacts in a relative formation view. Up to six other ships appear in free flight.
+The two production origins use one Neon Postgres backend. Open worlds use a separate presence channel. When other pilots are present, clients publish about every 300 ms, interpolate nearby movement and expire missing contacts after 4.5 seconds. An isolated pilot polls more slowly. Each update returns up to 32 nearby pilots. This is a soft limit on visible contacts. The hosting cost depends on traffic, function calls and database activity. No GPU instance is required. Position, vehicle, walking state, contract type, active radio channel and preset short messages are shared in the open world. No arbitrary chat text is sent.
+
+In Solar System flight, shared planet definitions and nearby pilots refresh about every three seconds. Navigation lists up to 200 recent shared worlds. Radar lists up to 48 pilots. The outer ring shows other destinations. The inner area shows nearby contacts in a relative formation view. Up to six other ships appear in free flight.
 
 Select **Deep Space → Engage jump** to skip the countdown. Open **Radar** in free flight to change between Dragon, Orion and Soyuz MS. Select a contact and choose **Rendezvous** to plot a route to that sector or **Approach** to fly in formation. A second pilot can accept a **Challenge** within 30 seconds. Only paired pilots play in a duel. Tap the rival or aim at center with WASD and press Space. Five hits take down a shield. Duels last up to two minutes. The server validates hits, limits movement and fire rate, and awards 5 XP per hit plus 50 XP for depleting the opponent’s shields. Each 100 XP advances a level. The client polls the match about every 360 ms plus network delays. This is a casual game with approximate position interpolation. Local bot fights and Helix Run are separate from duel XP.
 
@@ -76,6 +90,7 @@ Open http://127.0.0.1:8412/ for local play. This preview keeps network features 
 
 * `src/bridge.js` manages the hangar, login, room selection and travel. `src/pilot.js`, `src/instruments.js`, `src/canopy.js` and `src/stellar.js` handle controls, cameras and rendering.
 * `src/battle.js` predicts the local ship. The server simulates 25 ms steps in `lib/matchPhysics.js` and exchanges snapshots over HTTP, normally about five requests per second per active pilot. It uses a row lock per room. Network delay affects precision. This is a small-room deployment. Load-test and budget for database writes and function calls before a large event.
+* `lib/handling.js` provides progressive input and angular velocity. `src/rig.js` keeps the horizon level and supports independent look. `src/explore.js`, `src/wayfinding.js`, `src/expedition.js` and `src/relay.js` cover vehicles, routes, missions and shared signals. `src/ports.js`, `src/rides.js` and `src/trails.js` render the hubs, vehicles, pilot and wakes. `src/roam.js` talks to `api/roam.js` using short-lived, reserved rows in the existing matches table.
 * `src/course.js` loads individual worlds on demand. A surface module exports `buildSurface(scene, seed)` returning `points`, `height(x,z)`, `collide(position,radius)`, `update(position,seconds)`, optional `ceiling` and `dispose()`. Use Y up and start at (0,24,0) facing negative Z. Add a loader and menu entry, then allow the new course ID on the server and in SQL if you want shared scores.
 * `src/main.js` contains the flight states, destinations, editor and input handling.
 * `src/world.js` renders the sky, planets, terrain, transition between stages and orbital scenes.
@@ -85,7 +100,7 @@ Open http://127.0.0.1:8412/ for local play. This preview keeps network features 
 * `docs/` contains the deployable static build. Rebuild and commit it after changing the JavaScript. GitHub Pages serves the main branch from this directory.
 * `db/001.sql` initializes the schema once on an empty installation. Apply 002 through 005 in order. Give the runtime role schema usage, select/insert/update on pilots, accounts and race_scores, and select/insert/update/delete on worlds, sessions, login_limits and matches. Set DATABASE_URL as a sensitive production variable on Vercel. Forks must configure their own allowed origin and API address.
 
-Run `node --test tests/match.mjs` for physics and match logic. Its integration test requires a disposable local PostgreSQL database called apogee_match_test and the APOGEE_TEST_DATABASE environment variable. Use the migrations above first.
+Run `node --test --test-concurrency=1 tests/*.mjs` for physics and match logic. Its integration test requires a disposable local PostgreSQL database called apogee_match_test and the APOGEE_TEST_DATABASE environment variable. Use the migrations above first.
 
 The hangar, flight models, launch pad, orbital objects, cabins, surfaces and station movement use live 3D geometry. The simulation compresses distance, time and orbital dynamics. Ground views are representative and station interiors cover a reconstructed route through five modules. The launcher and cockpit models are artistic approximations. The program is intended for play.
 

@@ -50,13 +50,25 @@ test("surface streaming, guided flight, free flight and navigation", async ({
   for (const name of ["dust", "metro", "tide"]) {
     await page.click('[data-world="' + name + '"]');
     await expect(page.locator("body")).toHaveAttribute("data-view", "surface");
+    await expect(page.locator("#frags")).toHaveText("FREE ROAM", {
+      timeout: 15000,
+    });
+    await clicked("land");
+    await expect(page.locator("#exitRide")).toBeVisible({ timeout: 11000 });
+    await clicked("exitRide");
+    await expect(page.locator("#frags")).toHaveText("ON FOOT");
+    await clicked("exitRide");
+    await clicked("land");
+    await expect(page.locator("#frags")).toHaveText("FREE ROAM");
+    await clicked("contracts");
+    await clicked("tryRace");
     await expect(page.locator("#startLap")).toBeVisible({ timeout: 15000 });
     await clicked("trackAssist");
     await expect(page.locator("#frags")).toHaveText("1 / 14 GATES", {
       timeout: 19000,
     });
     await page.keyboard.press("x");
-    await expect(page.locator("#frags")).toHaveText("FREE FLIGHT");
+    await expect(page.locator("#frags")).toHaveText("FREE ROAM");
     await clicked("flightWorld");
   }
   await clicked("goNav");

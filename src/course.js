@@ -1,3 +1,5 @@
+import { explore } from "./explore.js";
+import { rotate, ease } from "../lib/handling.js";
 import * as T from "three";
 import { sound } from "./audio.js";
 import { stats } from "../lib/matchPhysics.js";
@@ -90,6 +92,9 @@ function markers(scene, points, height) {
   }
   return {
     update,
+    visible(on) {
+      group.visible = on;
+    },
     pad: pad.position,
     dispose() {
       group.removeFromParent();
@@ -102,15 +107,33 @@ function markers(scene, points, height) {
     },
   };
 }
-export function course(
-  scene,
-  module,
-  options,
-  { save, read, planet, notify, crash, finished, signal },
-) {
+export function course(scene, module, options, hooks) {
+  const { save, read, planet, notify, crash, finished, signal } = hooks;
   const terrain = module.buildSurface(scene, 7235);
   const gates = terrain.points.map((v) => new V(...v)),
     g = markers(scene, gates, terrain.height);
+  const world = explore(scene, terrain, options, hooks);
+  let racing = false;
+  g.visible(false);
+  function trial() {
+    racing = true;
+    world.visible(false);
+    g.visible(true);
+    n = 0;
+    elapsed = penalty = 0;
+    assisted = false;
+    state = "ready";
+    age = 0;
+    pos.copy(startPos);
+    p.pitch =
+      p.yaw =
+      p.pitchRate =
+      p.yawRate =
+      p.speed =
+      p.bank =
+      p.respawn =
+        0;
+  }
   const pos = startPos.clone(),
     p = {
       ...options,
@@ -133,7 +156,6 @@ export function course(
     clock = 0,
     countdown = 0,
     assisted = false,
-    crashed = false,
     approach,
     best = read("best." + planet, 0);
   const setState = (v) => {
@@ -147,35 +169,27 @@ export function course(
       gates[n].y - pos.y,
       Math.hypot(gates[n].z - pos.z, gates[n].x - pos.x),
     );
-    p.speed = 0;
+    p.pitchRate = p.yawRate = p.speed = 0;
     p.energy = 100;
     p.respawn = 0;
     setState("race");
   }
   function freeFlight() {
-    if (state === "ready" || state === "race") {
-      setState("free");
-      n = gates.length;
-      p.speed = 14;
-    }
+    if (!racing) return;
+    racing = false;
+    g.visible(false);
+    world.visible(true);
   }
   function launch() {
+    if (!racing) return world.descend();
     if (state === "ready") {
       recover();
       clock = performance.now();
       signal("start");
-    } else if (state === "landed") {
-      setState("depart");
-    } else if (state === "free") {
-      n = 0;
-      elapsed = penalty = 0;
-      assisted = false;
-      setState("ready");
-      pos.copy(startPos);
-      p.yaw = p.pitch = p.speed = 0;
-    }
+    } else if (state === "landed") freeFlight();
   }
-  function step(dt, time, control, help) {
+  function step(dt, time, control, help, others) {
+    if (!racing) return world.step(dt, time, control, help, others);
     terrain.update(pos, time);
     g.update(n, time);
     age += dt;
@@ -184,16 +198,10 @@ export function course(
     if (state === "race" || state === "wreck")
       elapsed = (now - clock) / 1000 + penalty;
     if (state === "wreck") {
-      if (age >= 1.55) {
-        if (crashed) {
-          pos.copy(startPos);
-          p.yaw = p.pitch = p.speed = p.respawn = 0;
-          setState("free");
-        } else recover();
-      }
+      if (age >= 1.55) recover();
     } else if (state === "ready") {
       pos.y = 24 + Math.sin(time) * 0.29;
-      if (control.pitch || control.yaw || control.boost) launch();
+      if (control.drive > 0 || control.boost) launch();
     } else if (state === "landing") {
       const a = clamp(age / 2.5, 0, 1),
         v = a * a * (3 - 2 * a);
@@ -214,13 +222,7 @@ export function course(
         }
         finished(result, best, assisted);
       }
-    } else if (state === "depart") {
-      pos.y = g.pad.y + 2.15 + Math.min(age, 1.8) ** 2 * 7;
-      if (age > 1.8) {
-        setState("free");
-        p.speed = 14;
-      }
-    } else if (state === "race" || state === "free") {
+    } else if (state === "race") {
       const gate = gates[n],
         d = gate?.clone().sub(pos);
       const auto = help && !!d;
@@ -251,11 +253,26 @@ export function course(
       p.coast = p.energy < 1 || (p.coast && p.energy < 20);
       p.energy = clamp(p.energy + (p.boosting ? -31 : 16) * dt, 0, 100);
       const speed =
-        spec.speed * (p.boosting ? 2.31 : 0.56 + control.throttle * 1.14);
+        spec.speed *
+        (p.boosting
+          ? 2.31
+          : 0.56 +
+            (control.drive > 0
+              ? 1
+              : control.drive < 0
+                ? 0
+                : control.throttle || 0.36) *
+              1.14);
       p.speed += (speed - p.speed) * (1 - Math.exp(-dt * 3.4));
-      p.yaw += yaw * turn * dt;
-      p.pitch = clamp(p.pitch + pitch * turn * dt, -1.27, 1.27);
-      if (!pitch && !auto) p.pitch *= Math.exp(-dt * 1.7);
+      if (auto) {
+        p.yaw += yaw * turn * dt;
+        p.pitch = clamp(p.pitch + pitch * turn * dt, -1.27, 1.27);
+        p.pitchRate = p.yawRate = 0;
+      } else {
+        rotate(p, dt, yaw * turn * 0.83, pitch * turn * 0.64);
+        if (!pitch) p.pitch *= Math.exp(-dt * 1.7);
+      }
+      p.bank = ease(p.bank, -yaw * 0.54, dt, 0.23);
       const ceiling = terrain.ceiling || 240;
       if (pos.y > ceiling - 15 && p.pitch > 0) p.pitch *= Math.exp(-dt * 7);
       let remaining = dt;
@@ -270,7 +287,6 @@ export function course(
           terrain.collide(pos, 2.38) ||
           pos.y - terrain.height(pos.x, pos.z) < 1.76
         ) {
-          crashed = state === "free";
           setState("wreck");
           penalty += 3;
           p.respawn = Date.now() + 1550;
@@ -297,6 +313,7 @@ export function course(
     });
     return {
       p,
+      racing: true,
       target: gates[n],
       n,
       total: gates.length,
@@ -313,9 +330,14 @@ export function course(
   }
   return {
     step,
+    trial,
+    world,
+    ground: (x, z) => (racing ? terrain.height(x, z) : world.ground(x, z)),
+    blocked: (v, r) => (racing ? terrain.collide(v, r) : world.collision(v, r)),
     launch,
     freeFlight,
     dispose() {
+      world.dispose();
       g.dispose();
       terrain.dispose?.();
     },

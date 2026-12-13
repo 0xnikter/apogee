@@ -1,7 +1,21 @@
+import { relayScreen } from "./relay.js";
+import { trails } from "./trails.js";
 import { arrival } from "./transit.js";
 import { createCanopy } from "./canopy.js";
 import * as T from "three";
-import { makeFighter, animateFighter } from "./hangar.js";
+import {
+  makeRide,
+  animateRide,
+  makeBars,
+  animateBars,
+  makeWalker,
+  animateWalker,
+  disposeRide,
+} from "./rides.js";
+import { createRoam } from "./roam.js";
+import { controller, ease } from "../lib/handling.js";
+import { rig } from "./rig.js";
+import { fieldGuide } from "./fieldGuide.js";
 import { direction, ranking } from "../lib/matchPhysics.js";
 import { sound, cue } from "./audio.js";
 import { course, worldModule } from "./course.js";
@@ -12,6 +26,10 @@ import { specialFX } from "./afterburn.js";
 import {
   createElement,
   ArrowLeft,
+  ArrowUp,
+  ArrowDown,
+  MapPin,
+  Footprints,
   ArrowRight,
   UsersRound,
   Orbit,
@@ -95,10 +113,10 @@ export function flight(opts) {
     destroyed = false,
     mapOpen = false,
     top = [],
-    links = [],
-    ghostTime = 0;
+    peers = [],
+    bars,
+    wake;
   let tracking = false,
-    orbitTime = 0,
     pitch = 0,
     yaw = 0,
     bank = 0,
@@ -107,17 +125,11 @@ export function flight(opts) {
     fire = false,
     hurt = 0,
     hit = 0,
-    shudder = 0,
     age = 0,
-    free = 0,
     guide = false,
     lock = null,
-    throttle = 0.57,
+    throttle = surface ? 0 : 0.57,
     holding = null,
-    head = null,
-    lookX = 0,
-    lookY = 0,
-    zoom = 1,
     keys = {},
     deaths = 0;
   let messageUntil = 0,
@@ -126,19 +138,26 @@ export function flight(opts) {
     stepTime = 0,
     touch =
       matchMedia("(pointer:coarse)").matches || navigator.maxTouchPoints > 0;
+  const control = controller(),
+    view = rig(camera, planet),
+    walkers = new Map();
+  const roam = surface ? createRoam(planet, options) : null;
+  const craft = {
+    dust: "Hoverbike",
+    tide: "Submersible",
+    metro: "Interceptor",
+  }[planet];
+  let board;
   const ships = new Map(),
     fx = specialFX(scene);
-  const temp = new V(),
-    camTarget = new V(),
-    camPos = new V(),
-    vitals = {};
+  const temp = new V();
   const call = (id, fn) => {
     if ($(id)) $(id).onclick = fn;
   };
   entry.classList.remove("pov");
   entry.innerHTML = `
  <div id="vignette"></div>
- <div id="flightTools">${button("flightMenu", Pause, "Flight menu (Esc)")}<div class="flightName">${title}<small id="liveCode">${surface ? "Surface" : practice ? "Practice" : first.private ? "Private · " + first.room : "Open battle"}</small></div></div>
+ <div id="flightTools">${button("flightMenu", Pause, "Flight menu (Esc)")}<div class="flightName">${title}<small id="liveCode">${surface ? craft : practice ? "Practice" : first.private ? "Private · " + first.room : "Open battle"}</small></div></div>
  <div id="missionTime"><strong id="remaining"></strong><small id="frags"></small></div>
  <div id="deckTools">${!surface && !practice ? '<button id="invites">' + ic(UsersRound) + " Invite</button>" : ""}${button("flightWorld", Orbit, "Navigate (M)")}${button("changeCam", Camera, "Change camera (C)")}${button("film", ScanLine, "Cinema (H)")}</div>
  <div id="gameNote"></div>
@@ -149,10 +168,43 @@ export function flight(opts) {
  <label id="gas">Throttle <input type="range" min="0" max="1" step=".01" value=".57" id="gasLevel" aria-label="Throttle"></label>
  </div>
  <div id="tutorial"></div>
- <div id="radarWrap"><button id="radarToggle" aria-label="Pilot map (R)"><canvas id="pings"></canvas></button><button id="pilots" aria-label="Scores">${ic(Trophy)} <span id="contactCount"></span></button></div>
- <div id="touchNav" ${touch ? "" : "hidden"}><button id="stick" aria-label="Steer ship"><i></i></button><div class="triggers">${button("burn", ChevronsUp, "Boost")}${button("attack", surface ? Flag : Crosshair, surface ? "Flight assist" : "Fire")}</div></div>
+ <div id="radarWrap"><button id="radarToggle" aria-label="Pilot map (R)"><canvas id="pings"></canvas></button><button id="pilots" aria-label="${surface ? "Pilots and invites" : "Scores"}">${ic(surface ? UsersRound : Trophy)} <span id="contactCount"></span></button></div>
+ <div id="touchNav" ${touch ? "" : "hidden"}><button id="stick" aria-label="Steer ship"><i></i></button><div class="triggers">${surface ? '<div class="liftControls">' + button("ascend", ArrowUp, "Ascend") + button("sink", ArrowDown, "Descend") + "</div>" : ""}${button("burn", ChevronsUp, "Boost")}${button("attack", surface ? Flag : Crosshair, surface ? "Land or take off" : "Fire")}</div></div>
  <div id="trackAction"></div>
  `;
+  let ping = null,
+    pingTime = 0;
+  const seen = new Map();
+  function transmit(value) {
+    ping = value;
+    pingTime = age + 10;
+    announce(value + " · Sent");
+  }
+  const radio = surface
+    ? relayScreen({
+        modal,
+        close,
+        contacts: () => players,
+        run: () => race?.world,
+      })
+    : null;
+  const panel = surface
+    ? fieldGuide({
+        planet,
+        title,
+        modal,
+        close,
+        transmit,
+        run: () => race?.world,
+        reset,
+        contacts: () => players,
+        online: () => roam.status(),
+        track: (id) => (lock = id),
+        announce: (...args) => announce(...args),
+        trial,
+        escapeRace,
+      })
+    : null;
   const warp = arrival(entry, surface ? 1.52 : 1.04);
   cue(surface ? planet : "arena");
   const hud = instruments($("fx"), $("pings"));
@@ -171,12 +223,10 @@ export function flight(opts) {
       fx.pulse(from, new V(e.ex, e.ey, e.ez), source, e.target);
       if (self) {
         hurt = 0.45;
-        shudder = 0.52;
         sound("warn");
       }
       if (source && e.target) {
         hit = 0.24;
-        shudder = 0.12;
       }
     } else if (e.type === "boom") {
       fx.boom(from);
@@ -193,7 +243,6 @@ export function flight(opts) {
               : ""),
         );
       if (self) {
-        shudder = 1;
         hurt = 0.9;
         deaths++;
         announce(
@@ -207,7 +256,6 @@ export function flight(opts) {
       }
     } else if (e.type === "spawn" && self) {
       bank = 0;
-      shudder = 0;
       hurt = 0;
       lock = null;
     }
@@ -268,10 +316,6 @@ export function flight(opts) {
   function sync(data) {
     if (!surface || !data.best) return;
     top = data.best;
-    if (data.peers) {
-      links = data.peers;
-      ghostTime = age;
-    }
     if ($("leaders")) $("leaders").innerHTML = results();
     if (data.accepted === false) announce("Lap saved locally");
   }
@@ -288,7 +332,10 @@ export function flight(opts) {
       close();
       race.launch();
     });
-    call("retryLap", again);
+    call("retryLap", () => {
+      close();
+      trial();
+    });
     call("worldJump", worldMenu);
     call("shareLap", async () => {
       const url = new URL(location.pathname, location.href);
@@ -315,17 +362,22 @@ export function flight(opts) {
           read,
           planet,
           notify: announce,
-          crash: (pos) => {
+          crash: (pos, free) => {
             fx.boom(pos);
+            if (free) {
+              hurt = 0.45;
+              return;
+            }
             sound("hurt");
             hurt = 0.7;
-            shudder = 1;
             announce("Impact · +3 s", 1.56);
           },
           finished: showFinish,
           signal: (kind, ms) =>
             signal({ ...presence(), play: true, race: kind, ms }),
         });
+        wake = trails(scene, planet, race.ground);
+        setThrottle(0);
         $("loadingFlight")?.remove();
       })
       .catch((e) => {
@@ -340,21 +392,43 @@ export function flight(opts) {
     hud.expand(mapOpen);
     if (mapOpen && !surface) announce("Select a pilot to track");
   }
+  function reset() {
+    race?.world.stopAssist();
+    view.reset();
+    control.reset();
+    tracking = false;
+    lock = null;
+    setThrottle(surface ? 0 : 0.57);
+    guide = false;
+  }
+  function trial() {
+    reset();
+    race.trial();
+    setThrottle(0.35);
+  }
+  function escapeRace() {
+    if (circuit?.racing) {
+      race.freeFlight();
+      reset();
+    }
+  }
+  function interact() {
+    if (!race) return;
+    if (!circuit?.racing) setThrottle(0);
+    race.launch();
+  }
   function followCamera() {
     if (!surface) return;
+    if (inside) cameraMode();
     tracking = !tracking;
-    inside = false;
-    lookX = lookY = 0;
-    entry.classList.remove("pov");
-    orbitTime = 0;
+    view.center();
     if (tracking) announce("Flyby camera · K to return");
   }
   function cameraMode() {
     tracking = false;
     inside = !inside;
-    head = null;
-    lookX = lookY = 0;
-    if (inside) cockpit ??= createCanopy();
+    view.center();
+    if (inside && planet !== "dust") cockpit ??= createCanopy();
     entry.classList.toggle("pov", inside);
     if (inside)
       announce(
@@ -363,6 +437,19 @@ export function flight(opts) {
       );
   }
   function help() {
+    if (race && circuit && !circuit.racing) {
+      if (circuit.state === "free") {
+        view.center();
+        tracking = false;
+        setThrottle(0);
+        announce(
+          race.world.assist()
+            ? "Pilot assist · Steer to take control"
+            : "Manual control",
+        );
+      }
+      return;
+    }
     if (!surface || !race || !["race", "ready"].includes(circuit?.state))
       return;
     guide = !guide;
@@ -376,45 +463,29 @@ export function flight(opts) {
     blur();
     modal(
       surface ? title : practice ? "Bot practice" : "Orbital arena",
-      `<div class="passport"><p>${surface ? "Fly through all 14 gates. The ship lands automatically after the last gate." : "First to 10 kills wins. Steer into range, hold fire and avoid collisions. The battle continues while the menu is open."}</p>
-   <div class="key">Steer <kbd>${touch ? "Joystick" : "Drag or WASD"}</kbd></div><div class="key">${surface ? "Start / assist" : "Fire / boost"}<kbd>${touch ? (surface ? "Start / Flag" : "Crosshair / ↑") : surface ? "Space / G" : "Space / Shift"}</kbd></div>
-   <button id="unpause" class="primary">${ic(Play)} Resume</button>
-   ${surface ? '<button id="assistLap" class="option">' + (guide ? "Fly manually" : "Guided flight") + '</button><button id="resetRace" class="option">Restart course ' + ic(RotateCcw) + "</button>" : ""}
-   <button class="option" id="openPrefs">Settings ${ic(Settings)}</button>
-   <button class="option" id="goHome">Leave for hangar ${ic(ArrowRight)}</button></div>`,
+      `<div class="passport"><p>${surface ? (circuit?.racing ? "Fly through 14 gates. Use assist for an unranked flight." : "Explore together, accept contracts or race the clock. Land to get out and walk.") : "First to 10 kills wins. Avoid collisions. The round continues while you’re in the menu."}</p>
+      <div class="key">Drive / turn <kbd>${touch ? "Stick" : "W S / A D"}</kbd></div>
+      <div class="key">Up / down <kbd>${touch ? (surface ? "↑ ↓" : "Stick") : "↑ ↓ or E Q"}</kbd></div>
+      <div class="key">Look / center <kbd>${touch ? "Drag / double tap" : "Drag / L"}</kbd></div>
+      <div class="key">${surface ? "Land / exit" : "Fire / boost"}<kbd>${touch ? (surface ? "Land / Exit" : "Crosshair / ↑") : surface ? "Space / F" : "Space / Shift"}</kbd></div>
+      <button id="unpause" class="primary">${ic(Play)} Resume</button>
+      ${surface ? '<button id="tasks" class="option">Explore ' + ic(Compass) + '</button><button class="option" id="flyby">' + (tracking ? "Chase camera" : "Flyby camera") + ic(Video) + '</button><button class="option" id="resetRace">' + (circuit?.racing ? "Restart trial" : "Recover vehicle") + ic(RotateCcw) + "</button>" : ""}
+      <button class="option" id="openPrefs">Settings ${ic(Settings)}</button>
+      <button class="option" id="goHome">Leave for hangar ${ic(ArrowRight)}</button></div>`,
     );
-    if (surface && ["race", "ready"].includes(circuit?.state)) {
-      $("resetRace").insertAdjacentHTML(
-        "beforebegin",
-        '<button class="option" id="flyby">' +
-          (tracking ? "Chase camera" : "Flyby camera") +
-          ic(Video) +
-          "</button>",
-      );
-      call("flyby", () => {
-        followCamera();
-        close();
-      });
-      $("resetRace").insertAdjacentHTML(
-        "beforebegin",
-        '<button class="option" id="roam">Free flight ' +
-          ic(Navigation) +
-          "</button>",
-      );
-      call("roam", () => {
-        race.freeFlight();
-        guide = false;
-        close();
-        announce("Free flight · M to change worlds");
-      });
-    }
+    call("flyby", () => {
+      followCamera();
+      close();
+    });
+    call("tasks", () => panel.board());
     call("goHome", lobby);
     call("unpause", close);
     call("openPrefs", settings);
-    call("resetRace", again);
-    call("assistLap", () => {
-      help();
+    call("resetRace", () => {
       close();
+      reset();
+      if (circuit?.racing) trial();
+      else race.world.recover();
     });
   }
   call("film", cinema);
@@ -422,7 +493,7 @@ export function flight(opts) {
   call("invites", () => inviteFriend(first.room));
   call("flightMenu", menu);
   call("flightWorld", worldMenu);
-  call("pilots", scoreboard);
+  call("pilots", surface ? panel.pilots : scoreboard);
   call("radarToggle", (e) => {
     const id = hud.select(e);
     if (id) {
@@ -433,6 +504,7 @@ export function flight(opts) {
   });
   function setThrottle(value) {
     throttle = clamp(value, 0, 1);
+    if (throttle > 0) race?.world.stopAssist();
     $("gasLevel").value = throttle;
   }
   $("gasLevel").oninput = (e) => setThrottle(Number(e.target.value));
@@ -449,17 +521,27 @@ export function flight(opts) {
     if (code === "KeyM") worldMenu();
     if (code === "KeyC") cameraMode();
     if (code === "KeyG") help();
+    if (code === "KeyF" && surface && !circuit?.racing) {
+      if (circuit?.terminal) radio.open(circuit);
+      else race?.world.dismount();
+    }
+    if (code === "KeyY") {
+      tracking = false;
+      announce(view.freeze() ? "Free camera · L to recenter" : "Chase camera");
+    }
+    if (code === "KeyJ" && surface) panel.board();
     if (code === "KeyK") followCamera();
-    if (code === "KeyX" && race) {
-      race.freeFlight();
-      guide = false;
-    }
+    if (code === "KeyX" && race) escapeRace();
     if (code === "Space") {
-      if (surface) race?.launch();
-      else sim.tap();
+      if (surface) {
+        if (!p?.walker) interact();
+      } else sim.tap();
     }
-    if (code === "KeyB") scoreboard();
-    if (code === "KeyL" && inside) lookX = lookY = 0;
+    if (code === "KeyB") surface ? panel.pilots() : scoreboard();
+    if (code === "KeyL") {
+      view.center();
+      tracking = false;
+    }
   }
   function tapFire(on) {
     fire = on;
@@ -470,7 +552,8 @@ export function flight(opts) {
     keys = {};
     fire = boost = false;
     pitch = yaw = 0;
-    head = null;
+    control.reset();
+    view.release();
     if ($("stick")) $("stick").firstElementChild.style.transform = "";
   }
   function pointer(e) {
@@ -478,236 +561,251 @@ export function flight(opts) {
       setThrottle(throttle - e.deltaY * 0.0011);
       return;
     }
-    if (e.type === "dblclick") {
-      lookX = lookY = 0;
-      return;
-    }
-    if (e.type === "pointerdown") {
-      if (e.button === 2 && surface) {
-        followCamera();
-        return;
-      }
-      if (inside && e.target !== $("stick")) {
-        head = {
-          id: e.pointerId,
-          x: e.clientX,
-          y: e.clientY,
-          yaw: lookX,
-          pitch: lookY,
-        };
-        return;
-      }
-      holding = { id: e.pointerId, x: e.clientX, y: e.clientY };
-      if (!surface && e.target !== $("stick") && e.pointerType === "mouse")
-        tapFire(true);
-      return;
-    }
-    if (head && e.pointerId === head.id) {
-      if (e.type === "pointermove") {
-        lookX = clamp(head.yaw + (e.clientX - head.x) * 0.006, -1.7, 1.7);
-        lookY = clamp(head.pitch + (e.clientY - head.y) * 0.006, -0.91, 1.18);
-      } else head = null;
-      return;
-    }
-    if (e.pointerId !== holding?.id) return;
-    if (e.type === "pointermove") {
-      const sens =
-        touch || e.target === $("stick")
-          ? 47
-          : Math.max(68, Math.min(innerWidth, innerHeight) * 0.16);
-      yaw = clamp((e.clientX - holding.x) / sens, -1, 1);
-      pitch = clamp((holding.y - e.clientY) / sens, -1, 1);
-      $("stick").firstElementChild.style.transform =
-        "translate(" + yaw * 32 + "px," + -pitch * 32 + "px)";
-    } else {
-      holding = null;
-      pitch = yaw = 0;
-      if (e.target !== $("stick")) tapFire(false);
-      $("stick").firstElementChild.style.transform = "";
-    }
+    tracking = false;
+    const tapped = view.point(e, inside);
+    if (tapped && !surface && e.pointerType === "mouse") sim.tap();
   }
-  for (const id of ["stick", "attack", "burn"]) {
+  for (const id of ["stick", "attack", "burn", "ascend", "sink"]) {
     const elem = $(id);
+    if (!elem) continue;
     elem.onpointerdown = (e) => {
       elem.setPointerCapture(e.pointerId);
       if (id === "attack") {
-        if (surface) help();
-        else tapFire(true);
-      }
-      if (id === "burn") boost = true;
-      if (id === "stick") pointer(e);
+        if (!surface) tapFire(true);
+        else if (circuit?.racing) help();
+        else if (p?.walker) keys.Space = true;
+        else interact();
+      } else if (id === "burn") boost = true;
+      else if (id === "stick")
+        holding = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      else keys[id] = true;
     };
     elem.onpointermove = (e) => {
-      if (id === "stick") pointer(e);
+      if (id !== "stick" || holding?.id !== e.pointerId) return;
+      const x = e.clientX - holding.x,
+        y = holding.y - e.clientY;
+      const r = Math.max(42, Math.hypot(x, y));
+      yaw = Math.abs(x) < 4 ? 0 : x / r;
+      pitch = Math.abs(y) < 4 ? 0 : y / r;
+      elem.firstElementChild.style.transform =
+        "translate(" + yaw * 32 + "px," + -pitch * 32 + "px)";
     };
-    elem.onpointerup = elem.onpointercancel = (e) => {
-      if (id === "attack") tapFire(false);
+    elem.onpointerup = elem.onpointercancel = () => {
+      if (id === "attack") {
+        tapFire(false);
+        keys.Space = false;
+      }
       if (id === "burn") boost = false;
-      if (id === "stick") pointer(e);
+      if (id === "stick") {
+        holding = null;
+        pitch = yaw = 0;
+        elem.firstElementChild.style.transform = "";
+      }
+      keys[id] = false;
     };
   }
   function controls(dt) {
     const has = (...codes) => Number(codes.some((c) => keys[c]));
-    let x = has("KeyD", "ArrowRight") - has("KeyA", "ArrowLeft") || yaw,
-      y = has("KeyW", "ArrowUp") - has("KeyS", "ArrowDown") || pitch;
-    const rate =
-      has("Equal", "NumpadAdd", "KeyE") -
-      has("Minus", "NumpadSubtract", "KeyQ");
+    if (p?.walker)
+      view.turn((has("ArrowRight") - has("ArrowLeft")) * dt * 1.72);
+    const x =
+      has("KeyD") - has("KeyA") ||
+      (!p?.walker && has("ArrowRight") - has("ArrowLeft")) ||
+      yaw;
+    const y =
+      has("KeyE", "ArrowUp", "ascend") - has("KeyQ", "ArrowDown", "sink") ||
+      (!surface ? pitch : 0);
+    const drive = has("KeyW") - has("KeyS") || (surface ? pitch : 0);
+    const rate = has("Equal", "NumpadAdd") - has("Minus", "NumpadSubtract");
     if (rate) setThrottle(throttle + rate * dt * 0.8);
+    if (surface && drive && throttle && !circuit?.racing) setThrottle(0);
+    const axes = control.step(x, y, dt);
     return {
-      yaw: x,
-      pitch: y,
-      throttle,
+      ...axes,
+      drive,
+      throttle: surface ? throttle : drive > 0 ? 1 : drive < 0 ? 0 : throttle,
+      cameraYaw: view.yaw(),
+      jump: !!keys.Space,
       boost: boost || !!has("ShiftLeft", "ShiftRight"),
       fire: !surface && (fire || !!keys.Space),
     };
   }
   function updateModels(dt, time, input) {
-    const self = p.id;
-    for (const [id, body] of ships)
-      if (!players.some((q) => q.id === id)) {
-        body.removeFromParent();
-        body.getObjectByName("Exhaust")?.material.dispose();
-        ships.delete(id);
-      }
+    for (const map of [ships, walkers])
+      for (const [id, body] of map)
+        if (!players.some((q) => q.id === id && (map === ships || q.walker))) {
+          body.removeFromParent();
+          disposeRide(body);
+          map.delete(id);
+        }
     for (const q of players) {
-      const me = q.id === self;
+      const me = q === p;
       let body = ships.get(q.id);
       const kind = q.ship + q.color;
       if (body?.userData.model !== kind) {
-        body?.getObjectByName("Exhaust")?.material.dispose();
-        body?.removeFromParent();
-        body = makeFighter(q.ship, q.color);
+        if (body) {
+          disposeRide(body);
+          body.removeFromParent();
+        }
+        body = makeRide(planet, q.ship, q.color);
         body.userData.model = kind;
         body.position.set(q.x, q.y, q.z);
         fleet.add(body);
         ships.set(q.id, body);
       }
-      body.visible = !q.respawn && !(me && inside && !circuit?.cinematic);
+      const rider = body.getObjectByName("Rider");
+      if (rider) rider.visible = !q.walker;
+      if (q.walker) {
+        const w = q.walker;
+        let avatar = walkers.get(q.id);
+        if (!avatar) {
+          avatar = makeWalker(q.color);
+          walkers.set(q.id, avatar);
+          fleet.add(avatar);
+        }
+        avatar.visible = !(me && inside);
+        avatar.position.set(w.x, w.y, w.z);
+        avatar.rotation.y = -w.yaw;
+        const glide = planet === "metro" && w.y < 0.39;
+        if (glide && !avatar.userData.skiff) {
+          if (!board) {
+            board = new T.Group();
+            for (const [color, y, r, h] of [
+              [0x152430, -0.13, 0.97, 0.18],
+              [0x57eaff, -0.055, 0.946, 0.04],
+              [0x3c586f, -0.024, 0.82, 0.056],
+            ]) {
+              const mesh = new T.Mesh(
+                new T.CylinderGeometry(r, r * 0.85, h, 12),
+                new T.MeshStandardMaterial({
+                  color,
+                  roughness: 0.48,
+                  metalness: 0.31,
+                  emissive: y === -0.055 ? 0x16aacd : 0,
+                }),
+              );
+              mesh.scale.x = 0.52;
+              mesh.position.y = y;
+              board.add(mesh);
+            }
+          }
+          avatar.userData.skiff = board.clone();
+          avatar.add(avatar.userData.skiff);
+        }
+        if (avatar.userData.skiff) avatar.userData.skiff.visible = glide;
+        animateWalker(avatar, time, glide ? 0 : Math.min(1, w.speed / 4));
+      }
+      body.visible = !q.respawn && !(me && inside && !q.walker);
       if (!body.visible) continue;
       temp.set(q.x, q.y, q.z);
       const blend =
-        me || body.position.distanceTo(temp) > 48
+        me || surface || body.position.distanceTo(temp) > 48
           ? 1
-          : 1 - Math.exp(-dt * (surface ? 1.5 : 15));
+          : 1 - Math.exp(-dt * 15);
       body.position.lerp(temp, blend);
-      if (me) bank += (-input.yaw * 0.82 - bank) * (1 - Math.exp(-dt * 5.7));
+      if (me && !surface) bank = ease(bank, -input.yaw * 0.58, dt, 0.22);
       const diff = wrap(-q.yaw - body.rotation.y);
       body.rotation.set(
         T.MathUtils.lerp(body.rotation.x, q.pitch, blend),
         body.rotation.y + diff * blend,
-        me ? bank : clamp(diff * 1.67, -0.5, 0.5),
+        surface ? q.bank || 0 : me ? bank : clamp(diff * 1.67, -0.5, 0.5),
         "YXZ",
       );
-      animateFighter(
+      animateRide(
         body,
         time,
-        q.boosting ? 1 : 0.1 + Math.min(0.62, q.speed * 0.014),
+        q.landed
+          ? 0
+          : q.boosting
+            ? 1
+            : 0.1 + Math.min(0.62, Math.abs(q.speed) * 0.014),
+        body.rotation.z,
       );
-    }
-  }
-  function updateCamera(dt, time, input) {
-    let cinematic = circuit?.cinematic;
-    const pov = inside && !cinematic,
-      aspect = innerWidth / innerHeight;
-    const normal = pov ? (aspect < 1 ? 83 : 76) : aspect < 1 ? 75 : 63;
-    const zoom = normal + (p.boosting ? 13 : 0);
-    camera.fov +=
-      (zoom - camera.fov) * (age < 0.1 ? 1 : 1 - Math.exp(-dt * 6.8));
-    camera.aspect = aspect;
-    camera.near = 0.08;
-    camera.far = 6000;
-    camera.updateProjectionMatrix();
-    camera.clearViewOffset();
-    const pos = temp.set(p.x, p.y, p.z);
-    if (tracking && !cinematic) {
-      orbitTime += dt;
-      const a = p.yaw * -1 + orbitTime * 0.53;
-      const radius =
-        (aspect < 1 ? 17 : 10.45) + 1.55 * Math.cos(orbitTime * 0.84);
-      camPos.set(
-        radius * Math.sin(a),
-        3.12 + Math.cos(orbitTime * 0.74) * 2.1,
-        radius * Math.cos(a),
-      );
-      camera.position.copy(pos).add(camPos);
-      camera.position.y = Math.max(2, camera.position.y);
-      camera.up.set(0, 1, 0);
-      camera.lookAt(pos);
-    } else if (cinematic) {
-      free += dt * 0.32;
-      camPos.set(
-        Math.cos(free) * 11,
-        4.2 + Math.cos(free) * 1.25,
-        Math.sin(free) * 11,
-      );
-      if (aspect < 1) camPos.multiplyScalar(1.37);
-      camera.position.copy(pos).add(camPos);
-      camera.up.set(0, 1, 0);
-      camera.lookAt(pos);
-    } else {
-      const shake = shudder * 0.36;
-      const dist = (aspect < 1 ? 16.8 : 12.4) + (p.respawn ? 2.3 : 0);
-      camera.rotation.set(p.pitch, -p.yaw, bank * 0.19, "YXZ");
-      if (pov) {
-        camera.position.copy(pos);
-        camera.rotateY(lookX);
-        camera.rotateX(lookY);
-      } else {
-        camPos
-          .set(0, (surface ? 3.7 : 3.18) * (aspect < 1 ? 1.36 : 1), dist)
-          .applyQuaternion(camera.quaternion);
-        camera.position.copy(pos).add(camPos);
-        if (surface) camera.position.y = Math.max(2, camera.position.y);
-        camera.rotateX(surface ? -0.115 : -0.044);
-      }
-      camera.position.x += Math.cos(time * 91) * shake;
-      camera.position.y += Math.sin(time * 132) * shake;
     }
   }
   function updateTrack() {
-    const state = circuit.state;
+    const { state, racing, job, stage, tip, near } = circuit;
     put(
       "frags",
-      state === "free"
-        ? "FREE FLIGHT"
-        : circuit.n + " / " + circuit.total + " GATES",
+      racing
+        ? circuit.n + " / " + circuit.total + " GATES"
+        : job
+          ? stage + " / 5 · " + tip
+          : p.walker
+            ? "ON FOOT"
+            : p.landed
+              ? "PARKED"
+              : "FREE ROAM",
     );
     put(
       "remaining",
-      state === "free" ? title : fmt(Math.round(circuit.elapsed * 1000)),
+      racing
+        ? fmt(Math.round(circuit.elapsed * 1000))
+        : job
+          ? circuit.title
+          : craft,
     );
-    if (state !== lastState) {
-      const el = $("trackAction");
-      el.innerHTML = "";
-      if (["ready", "free", "landed", "race"].includes(state)) {
-        const message = {
-          ready: "Start race",
-          free: "Return to start",
-          landed: "Take off",
-        };
-        if (message[state])
-          el.innerHTML =
-            '<button id="startLap">' + ic(Play) + message[state] + "</button>";
-        if (state === "race" || state === "ready")
-          el.insertAdjacentHTML(
-            "beforeend",
-            '<button id="trackAssist">' +
-              ic(Compass) +
-              (guide ? "Manual" : "Assist") +
-              "</button>",
-          );
-        call("startLap", () => {
-          if (state === "free") guide = false;
-          race.launch();
-        });
-        call("trackAssist", help);
-      }
-      lastState = state;
+    const status = roam.status();
+    put(
+      "contactCount",
+      status === "connected"
+        ? players.length + " online"
+        : status === "offline"
+          ? "Offline"
+          : "Linking…",
+    );
+    put(
+      "liveCode",
+      circuit?.racing ? "Time trial" : p.walker ? "On foot" : "Open world",
+    );
+    const next =
+      state + !!near + !!job + guide + !!circuit.assisted + !!circuit.terminal;
+    if (next === lastState) return;
+    lastState = next;
+    const el = $("trackAction");
+    el.innerHTML = "";
+    function add(id, icon, label, fn) {
+      el.insertAdjacentHTML(
+        "beforeend",
+        '<button id="' + id + '">' + ic(icon) + label + "</button>",
+      );
+      call(id, fn);
+    }
+    if (racing) {
+      if (state === "ready") add("startLap", Play, "Start", interact);
+      if (state === "race" || state === "ready")
+        add("trackAssist", Compass, guide ? "Manual" : "Assist", help);
+      if (state === "landed") add("takeOff", Rocket, "Take off", interact);
+      else add("roam", Navigation, "Explore", escapeRace);
+      $("attack").innerHTML = ic(Flag);
+    } else {
+      const primary =
+        state === "free"
+          ? near
+            ? "Dock"
+            : "Land"
+          : state === "parked"
+            ? "Take off"
+            : "";
+      if (primary)
+        add("land", state === "parked" ? Rocket : MapPin, primary, interact);
+      if (circuit.terminal)
+        add("linkSignal", Radio, "Connect", () => radio.open(circuit));
+      if (state === "free" && (job || !near))
+        add("guide", Navigation, circuit.assisted ? "Manual" : "Guide", help);
+      if (p.landed)
+        add("exitRide", Footprints, p.walker ? "Board" : "Exit", () =>
+          race.world.dismount(),
+        );
+      if (!circuit.terminal && !["landing", "depart", "wreck"].includes(state))
+        add("contracts", Compass, job ? "Route" : "Explore", panel.board);
+      $("attack").innerHTML = ic(
+        p.walker ? ArrowUp : p.landed ? Rocket : MapPin,
+      );
     }
   }
   function updateUI() {
-    put("velocity", Math.floor(p.speed));
+    put("velocity", Math.round(p.walker?.speed ?? p.speed));
     put("charge", Math.ceil(p.energy) + "%");
     put("vital", surface ? Math.round(p.altitude) + " m" : Math.ceil(p.shield));
     $("shieldBar").style.width =
@@ -756,60 +854,75 @@ export function flight(opts) {
           Math.max(1, Math.ceil((p.respawn - now) / 1000));
       if (!online) msg = "Reconnecting…";
     } else {
-      put("contactCount", "Best times");
+      panel.refresh();
       updateTrack();
       if (circuit.state === "landing") msg = "Landing";
     }
     put("gameNote", msg);
-    put(
-      "tutorial",
-      age < 7 &&
-        !inside &&
-        !p.respawn &&
-        !mapOpen &&
-        (!surface || circuit.state === "ready")
-        ? surface
-          ? touch
-            ? "Steer with the stick · Flag for assist"
-            : "WASD to steer · Shift to boost"
-          : touch
-            ? "Left stick to steer · Hold ◎ to fire"
-            : "WASD to steer · Hold Space to fire · Shift to boost"
-        : "",
-    );
+    let hint = "";
+    if (age < 9 && !inside && !p.respawn && !mapOpen) {
+      hint = surface
+        ? touch
+          ? "Stick to drive · Drag to look"
+          : "W S drive · A D turn · ↑ ↓ altitude · Drag to look"
+        : touch
+          ? "Stick to steer · Hold ◎ to fire"
+          : "A D turn · ↑ ↓ pitch · W S speed · Space fire";
+    }
+    if (circuit?.terminal)
+      hint = touch
+        ? "Tap Connect to tune channels"
+        : "F connect · Tune the signal";
+    else if (surface && p.walker)
+      hint = touch
+        ? "Stick to walk · Drag to look"
+        : "WASD walk · Shift sprint · Space jump · F board";
+    else if (surface && p.landed)
+      hint = touch ? "Exit to explore on foot" : "F exit · Space take off";
+    if (!surface && inside) hint = "";
+    put("tutorial", hint);
   }
   function frame(dt, time) {
     if (surface && !race) return;
     if ($("modal").open) {
       blur();
-      if (surface) return;
+      if (surface && circuit) {
+        peers = roam.update(
+          {
+            ...p,
+            speed: 0,
+            boosting: false,
+            walker: p.walker ? { ...p.walker, speed: 0 } : null,
+          },
+          dt,
+        );
+        players = [p, ...peers];
+        panel.refresh();
+        radio.refresh();
+        return;
+      }
     }
     age += dt;
     hurt = Math.max(0, hurt - dt);
-    shudder = Math.max(0, shudder - dt * 1.46);
     hit = Math.max(0, hit - dt);
     const input = controls(dt);
     if (surface) {
-      circuit = race.step(dt, time, input, guide);
+      circuit = race.step(dt, time, input, guide, peers);
       p = circuit.p;
-      players = [
-        p,
-        ...links
-          .filter(
-            (q) =>
-              age - ghostTime < 8 &&
-              Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z) > 9,
-          )
-          .map((q) => ({
-            ...q,
-            id: q.tag,
-            name: "Pilot-" + q.tag.slice(0, 4),
-            color: "#00aaff",
-            yaw: 0,
-            pitch: 0,
-            speed: 30,
-          })),
-      ];
+      p.ping = age < pingTime ? ping : null;
+      p.racing = circuit.racing;
+      peers = roam.update(p, dt);
+      players = [p, ...peers];
+      for (const id of seen.keys())
+        if (!peers.some((q) => q.id === id)) seen.delete(id);
+      for (const q of peers) {
+        if (q.ping && seen.get(q.id) !== q.ping) {
+          announce(q.name + " · " + q.ping, 3);
+          lock = q.id;
+        }
+        seen.set(q.id, q.ping);
+      }
+      if (lock && !peers.some((q) => q.id === lock)) lock = null;
     } else {
       match = sim.step(input, dt);
       p = match.p;
@@ -817,13 +930,27 @@ export function flight(opts) {
       if (lock && !players.some((q) => q.id === lock)) lock = null;
     }
     updateModels(dt, time, input);
-    updateCamera(dt, time, input);
+    wake?.update(p, dt, time);
+    const look = view.update(dt, p, inside, race, tracking);
+    if (inside && planet === "dust" && !p.walker) {
+      if (!bars) {
+        bars = makeBars(p.color);
+        scene.add(camera);
+        camera.add(bars);
+      }
+      bars.visible = true;
+      bars.scale.x = camera.aspect < 1 ? 0.64 : 1;
+      bars.rotation.y = -look.x;
+      bars.rotation.x = -look.y;
+      animateBars(bars, time, Math.abs(p.speed), p.energy, p.bank);
+    } else if (bars) bars.visible = false;
     if (!surface) system.update(time, false, first.sector);
     fx.update(dt);
     renderer.clear();
     renderer.render(scene, camera);
-    if (inside && !circuit?.cinematic && !p.respawn && cockpit)
-      cockpit.render(renderer, lookX, lookY, {
+    if (inside && planet !== "dust" && !p.walker && !p.respawn && cockpit)
+      cockpit.render(renderer, look.x, look.y, {
+        planet,
         ...p,
         time,
         altitude: p.altitude ?? null,
@@ -851,15 +978,28 @@ export function flight(opts) {
     blur,
     presence,
     sync,
-    drive: () => (p?.boosting ? 0.15 : p?.speed * 0.001 || 0),
-    leave: () => sim?.leave(),
+    drive: () => (p?.boosting ? 0.15 : Math.abs(p?.speed) * 0.001 || 0),
+    leave: () => {
+      sim?.leave();
+      roam?.leave();
+    },
     stop() {
       destroyed = true;
       sim?.leave();
+      roam?.leave();
+      if (bars) {
+        bars.removeFromParent();
+        camera.removeFromParent();
+        disposeRide(bars);
+      }
+      board?.traverse((o) => {
+        o.geometry?.dispose();
+        o.material?.dispose();
+      });
+      wake?.dispose();
       race?.dispose();
       fx.dispose();
-      for (const q of ships.values())
-        q.getObjectByName("Exhaust")?.material.dispose();
+      for (const q of [...ships.values(), ...walkers.values()]) disposeRide(q);
       fleet.removeFromParent();
       scene.environmentIntensity = 0.72;
       camera.clearViewOffset();

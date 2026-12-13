@@ -1566,7 +1566,7 @@ export function engine(canvas, renderer = createRenderer(canvas)) {
       if (dock) ship.rotation.set(-PI / 2, 0, 0);
       if (realCam) {
         camera.position.set(0, 0, -0.6);
-        camera.rotation.set(pitch, yaw + zig * 0.25, -zig * 0.18, "YXZ");
+        camera.rotation.set(pitch, yaw, 0, "YXZ");
       } else {
         const elevation = clamp(
           pitch +

@@ -59,9 +59,9 @@ const colors = [
   "#f5f8ff",
 ];
 const planets = {
-  metro: ["Meridian", "Skyline sprint"],
-  dust: ["Caldera", "Canyon rush"],
-  tide: ["Pelagos", "Sunken temples"],
+  metro: ["Meridian", "Skyline · Interceptor"],
+  dust: ["Caldera", "Canyons · Hoverbike"],
+  tide: ["Pelagos", "Ocean · Submersible"],
 };
 export async function post(api, body, timeout = 8900) {
   if (!useRemote()) throw Error("Connect to the live game to play online.");
@@ -307,7 +307,7 @@ export function createBridge({
     <div id="boarding">
       <div id="destination"><button id="sectorBtn">${ic(Map)}<span id="sectorName"></span>${ic(ChevronDown)}</button><button id="inviteCancel">Cancel invite</button><small>3 min · 10 kills</small></div>
       <div class="combatCta"><button id="quick"><span id="joinLabel"></span> ${ic(ArrowRight)}</button><button id="party" aria-label="Play with friends">${ic(UsersRound)} Friends</button></div>
-      <div class="underCta"><button id="training">${ic(Target)} Bot practice</button><button id="daily">${ic(Timer)} Helix Run</button></div>
+      <div class="underCta"><button id="training">${ic(Target)} Bot practice</button><button id="freeMode">${ic(Globe2)} Free roam</button></div>
     </div>
     <button id="cinema" title="Cinematic mode (H)">${ic(ScanLine)}<span>Cinema</span></button>
     <a class="made" href="https://x.com/0xnick__" target="_blank" rel="noopener noreferrer">@0xnick__</a>
@@ -324,7 +324,7 @@ export function createBridge({
     on("account", () => accountPanel());
     on("quick", () => start(invite || ""));
     on("training", () => start("SOLO"));
-    on("daily", brief);
+    on("freeMode", worldMenu);
     on("party", friends);
     on("sectorBtn", chooseArena);
     on("cinema", cinema);
@@ -430,13 +430,18 @@ export function createBridge({
         )
         .join(
           "",
-        )}</div><p>Follow the gates, beat your time and land on the illuminated pad. Or leave the course and explore.</p><button class="option" id="goArena">${ic(Swords)} Orbital arena ${ic(ChevronRight)}</button><button class="option" id="goNav">${ic(Orbit)} Solar system ${ic(ChevronRight)}</button>`,
+        )}</div><p>Meet pilots, land and explore on foot. Choose a contract or start a time trial.</p><button class="option" id="daily">${ic(Timer)} Helix Run ${ic(ChevronRight)}</button><button class="option" id="goArena">${ic(Swords)} Orbital arena ${ic(ChevronRight)}</button><button class="option" id="goNav">${ic(Orbit)} Solar system ${ic(ChevronRight)}</button>`,
     );
     for (const b of dialog.querySelectorAll("[data-world]"))
       b.onclick = () => {
         if (!mode) legacyHome();
         start("SURFACE", b.dataset.world);
       };
+    on("daily", () => {
+      close();
+      if (mode && mode !== "lobby") lobby();
+      brief();
+    });
     on("goArena", () => {
       if (!mode) legacyHome();
       else lobby();
@@ -623,7 +628,7 @@ export function createBridge({
     }
     init();
     if (e.code === "KeyH") cinema();
-    else if (e.code === "KeyF") $("full").click();
+    else if (e.code === "KeyF" && mode !== "surface") $("full").click();
     else if (e.code === "KeyV") mute();
     else if (mode === "lobby") {
       if (e.code === "ArrowRight" || e.code === "ArrowLeft")

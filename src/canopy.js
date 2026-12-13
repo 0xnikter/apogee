@@ -2,7 +2,7 @@ import * as T from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { batch, bitmap } from "./models.js";
 import { studioLight } from "./stellar.js";
-import { makeFighter } from "./hangar.js";
+import { makeRide, disposeRide } from "./rides.js";
 
 const { PI, cos, sin } = Math,
   TAU = 2 * PI;
@@ -19,6 +19,9 @@ const white = 0xf5f9ff,
   green = 0x83ffaf,
   red = 0xe33925;
 const names = ["KESTREL", "VESPER", "ATLAS"];
+// Keep the instrument datum aligned with WATERLINE in surfaces/tide.js.
+const tideWaterline = 165;
+const submerged = (v) => v.planet === "tide" || v.planet === "pelagos";
 
 // A single atlas for all three active multifunction displays. Refreshing
 // at instrument rate avoids a full canvas upload on each animation frame.
@@ -83,7 +86,11 @@ function instruments() {
     const speed = Math.max(0, Math.round(v.speed || 0));
     const altitude = v.altitude == null ? null : Math.round(v.altitude);
     const t = v.time || 0;
-    const key = [Math.floor(t * 12), ship, color, altitude == null].join("|");
+    const sea = submerged(v);
+    const depth = Math.max(0, Math.round(tideWaterline - (v.y ?? 0)));
+    const key = [Math.floor(t * 12), ship, color, altitude == null, sea].join(
+      "|",
+    );
     if (key === stamp) return;
     stamp = key;
     rect(0, 0, 1024, 512, "#06111a");
@@ -107,11 +114,19 @@ function instruments() {
     type(speed, 512, 184, 126, paper, "center");
     type("M/S", 512, 231, 31, cool, "center");
     for (const [x, mark, xval, ink] of [
-      [37, "SHIELD", shield, shield < 0.28 ? warn : cool],
+      sea
+        ? [37, "DEPTH", clamp(depth / tideWaterline), cool]
+        : [37, "SHIELD", shield, shield < 0.28 ? warn : cool],
       [712, "ENERGY", charge, charge < 0.17 ? warm : "#8ff7c2"],
     ]) {
       type(mark, x, 64, 33, sub);
-      type(Math.round(xval * 100) + "%", x, 155, 79, ink);
+      type(
+        mark === "DEPTH" ? depth + " M" : Math.round(xval * 100) + "%",
+        x,
+        155,
+        79,
+        ink,
+      );
       segments(x, 185, 276, 24, xval, 18, ink);
     }
     // The left repeater shows the local altitude tape or mission time.
@@ -120,7 +135,13 @@ function instruments() {
       String(Math.floor(t / 60) % 100).padStart(2, "0") +
       ":" +
       String(Math.floor(t % 60)).padStart(2, "0");
-    type(altitude == null ? "CLOCK" : "ALTITUDE", 44, 312, 30, sub);
+    type(
+      altitude == null ? "CLOCK" : sea ? "SEABED CLEARANCE" : "ALTITUDE",
+      44,
+      312,
+      30,
+      sub,
+    );
     type(altitude == null ? time : level + " M", 44, 399, 72, paper);
     for (let i = 0; i < 22; i++) {
       const k = level + i - 11;
@@ -145,39 +166,56 @@ function instruments() {
     );
     rect(36, 486, 420, 2, "#537789");
     // Airframe schematic, colored to match the selected ship.
-    const profile = [
-      [
-        [0, -96],
-        [32, -14],
-        [76, 15],
-        [133, 58],
-        [67, 52],
-        [51, 83],
-        [19, 58],
-        [0, 59],
-      ],
-      [
-        [0, -55],
-        [25, -18],
-        [43, -92],
-        [66, -5],
-        [125, 63],
-        [62, 47],
-        [41, 65],
-        [0, 86],
-      ],
-      [
-        [0, -97],
-        [47, -72],
-        [51, -42],
-        [91, -60],
-        [110, -19],
-        [114, 39],
-        [81, 72],
-        [35, 54],
-        [0, 92],
-      ],
-    ][ship];
+    const profile = sea
+      ? [
+          [0, -88],
+          [25, -84],
+          [43, -47],
+          [64, -14],
+          [76, 4],
+          [126, 52],
+          [112, 62],
+          [73, 45],
+          [70, 65],
+          [44, 65],
+          [31, 51],
+          [53, 86],
+          [23, 77],
+          [0, 89],
+        ]
+      : [
+          [
+            [0, -96],
+            [32, -14],
+            [76, 15],
+            [133, 58],
+            [67, 52],
+            [51, 83],
+            [19, 58],
+            [0, 59],
+          ],
+          [
+            [0, -55],
+            [25, -18],
+            [43, -92],
+            [66, -5],
+            [125, 63],
+            [62, 47],
+            [41, 65],
+            [0, 86],
+          ],
+          [
+            [0, -97],
+            [47, -72],
+            [51, -42],
+            [91, -60],
+            [110, -19],
+            [114, 39],
+            [81, 72],
+            [35, 54],
+            [0, 92],
+          ],
+        ][ship];
     for (let sign of [-1, 1]) {
       const path = profile.map(([x, y]) => [699 + x * sign, 382 + y]);
       outline(path, paper, 4);
@@ -190,9 +228,19 @@ function instruments() {
         color,
         7,
       );
-      line(699 + 12 * sign, 385, 699 + 15 * sign, 424, 6, cool);
+      if (sea) {
+        arc(699 + 57 * sign, 426, 12, 0, TAU, 4, cool);
+        arc(699, 360, 26, 0, TAU, 3, sub);
+      } else line(699 + 12 * sign, 385, 699 + 15 * sign, 424, 6, cool);
     }
-    type(names[ship], 995, 321, 30, paper, "right");
+    type(
+      sea ? "DIVE 0" + (ship + 1) : names[ship],
+      995,
+      321,
+      30,
+      paper,
+      "right",
+    );
     type("SYS", 995, 371, 25, sub, "right");
     type(
       shield < 0.28 ? "ALERT" : "ONLINE",
@@ -1066,21 +1114,65 @@ function fittings(screen) {
       shell,
     );
   batch(root);
-  return { root, stripe, map, legends, pane };
+  // A second seal and its pressure clamps fit just inside the front hoop.
+  const seal = new T.Group();
+  cable(seal, hoop(0.905, -0.046).slice(1, -1), 0.021, iron, metal, 48, 8);
+  cable(seal, hoop(0.887, -0.031).slice(1, -1), 0.008, 0x68eceb, led, 48);
+  for (let i of [5, 8, 11, 14, 17, 20, 23, 26, 29, 32, 35, 38, 41, 43]) {
+    const p = curve.getPointAt(i / 48),
+      axis = curve.getTangentAt(i / 48);
+    const point = mount(
+      seal,
+      p.x * 0.941,
+      p.y * 0.941,
+      p.z - 0.003,
+      0,
+      0,
+      Math.atan2(-axis.x, axis.y),
+    );
+    box(point, 0, 0, -0.013, 0.129, 0.054, 0.084, carbon, shell, 0.013);
+    box(point, 0, 0, 0.033, 0.103, 0.03, 0.016, iron, metal, 0.006);
+    if (i === 5 || i === 43)
+      box(point, 0, 0, -0.013, 0.185, 0.092, 0.139, carbon, shell, 0.017);
+    rod(
+      point,
+      [0, 0, 0.04],
+      [0, 0, 0.068],
+      0.011,
+      i % 2 ? amber : iron,
+      i % 2 ? led : metal,
+      6,
+    );
+  }
+  batch(seal);
+  seal.visible = false;
+  root.add(seal);
+  return { root, stripe, map, legends, pane, seal };
 }
 const blackSteel = 0x141821;
 // Retain the selected airframe outside the sill. Hide its transport canopy
 // and remove only the small center section occupied by the pilot.
-function outside(type, color) {
-  const vehicle = makeFighter(type, color);
-  const [eyeY, eyeZ, scale] = [
-    [0.828, -1.022, 1.953],
-    [0.773, -0.762, 1.682],
-    [1.113, -1, 1.462],
-  ][type];
+function outside(type, color, sea) {
+  const vehicle = makeRide(sea ? "tide" : "metro", type, color);
+  const [eyeY, eyeZ, scale] = sea
+    ? [
+        [0.897, -1.369, 1.176],
+        [0.843, -1.193, 1.226],
+        [1.029, -1.289, 1.082],
+      ][type]
+    : [
+        [0.828, -1.022, 1.953],
+        [0.773, -0.762, 1.682],
+        [1.113, -1, 1.462],
+      ][type];
   const model = new T.Group();
   for (let child of vehicle.children) {
-    if (child.name === "Canopy" || child.name === "Exhaust") continue;
+    if (
+      child.name === "Canopy" ||
+      child.name === "Visor" ||
+      child.name === "Exhaust"
+    )
+      continue;
     const src = child.geometry,
       verts = src.attributes.position,
       old = src.index.array,
@@ -1100,14 +1192,15 @@ function outside(type, color) {
           Math.abs(verts.getX(b)),
           Math.abs(verts.getX(c)),
         ) * scale;
-      if (edge < 1.253 && maxZ > -2.06) continue;
+      if (sea ? edge < 1.392 && maxZ > -1.908 : edge < 1.253 && maxZ > -2.06)
+        continue;
       idx.push(a, b, c);
     }
     const geo = src.clone();
     geo.setIndex(idx);
     model.add(new T.Mesh(geo, child.material));
   }
-  vehicle.getObjectByName("Exhaust").material.dispose();
+  model.addEventListener("removed", () => disposeRide(vehicle));
   model.scale.setScalar(scale);
   model.position.set(0, -eyeY * scale, -eyeZ * scale);
   return model;
@@ -1141,17 +1234,28 @@ export function createCanopy() {
     const tint = /^#[0-9a-f]{6}$/i.test(vitals.color)
       ? vitals.color
       : "#ff682f";
-    if (skin !== type + tint) {
+    const sea = submerged(vitals);
+    const keyName = type + tint + (sea ? "sea" : "sky");
+    if (skin !== keyName) {
       removeFrame();
-      frame = outside(type, tint);
-      skin = type + tint;
+      frame = outside(type, tint, sea);
+      skin = keyName;
+      fit.seal.visible = sea;
+      key.color.set(sea ? 0x85eaff : 0xffdb9c);
+      rim.color.set(sea ? 0x5ba9fd : 0x82c5ff);
+      sky.color.set(sea ? 0x77f4ed : 0xb8dbff);
+      scene.environmentIntensity = sea ? 0.336 : 0.53;
       scene.add(frame);
       fit.stripe.color.set(tint);
     }
+    const time = vitals.time || 0;
+    key.intensity = sea
+      ? 1.714 + 0.181 * sin(time * 1.577) + 0.123 * sin(time * 0.8)
+      : 2.1;
     displays.draw(vitals, type, tint);
     const warning =
       (vitals.shield ?? 100) / Math.max(1, vitals.maxShield ?? 100) < 0.28;
-    cabin.color.set(warning ? 0xff6341 : 0x82c7ff);
+    cabin.color.set(warning ? 0xff6341 : sea ? 0x37edff : 0x82c7ff);
     cabin.intensity = warning
       ? 0.417 + 0.19 * sin((vitals.time || 0) * 7)
       : 0.224;
@@ -1175,12 +1279,14 @@ export function createCanopy() {
   }
   function dispose() {
     removeFrame();
+    const mounted = new Set();
     pod.traverse((o) => {
       if (o.isMesh) {
         o.geometry.dispose();
-        o.material.dispose();
+        mounted.add(o.material);
       }
     });
+    for (const material of mounted) material.dispose();
     displays.map.dispose();
     fit.map.dispose();
     fit.legends.dispose();

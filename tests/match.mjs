@@ -92,7 +92,13 @@ test("prediction and flight controls use right-handed Three.js axes and tune shi
   assert.ok(pilot.x > 60 && pilot.y > 0 && pilot.z < 0 && pilot.energy < 100);
   Object.assign(pilot, { x: 0, y: 0, z: HULL - RADIUS, pitch: 0, yaw: 0 });
   predict(pilot, { throttle: 1 }, 0.05);
-  assert.ok(pilot.z > HULL - RADIUS && Math.cos(pilot.yaw) < 0);
+  assert.ok(Math.hypot(pilot.x, pilot.y, pilot.z) <= RADIUS - HULL + 1e-6);
+  assert.ok(
+    Math.abs(pilot.yaw) < 0.2,
+    "boundary recovery never flips the view",
+  );
+  for (let i = 0; i < 100; i++) predict(pilot, { throttle: 0.57 }, 0.025);
+  assert.ok(Math.hypot(pilot.x, pilot.y, pilot.z) < RADIUS - 10);
 });
 
 test("rooms welcome solo pilots and remove bots as humans join, reclaiming slots after departures", () => {
@@ -231,19 +237,19 @@ test("same-packet pulses and buffered inputs respect cooldown even under repeate
   const fire = (value) => receiveControl(g, a, { fire: value }, g.clock, {});
   fire(true);
   assert.equal(g.events.at(-1).target, b.id);
-  assert.equal(b.shield, 75);
+  assert.equal(b.shield, 88);
   fire(true);
-  assert.equal(b.shield, 75);
+  assert.equal(b.shield, 88);
   fire(false);
   advance(g, g.clock + 100);
   fire(true);
   fire(false);
   advance(g, g.clock + 200);
-  assert.equal(b.shield, 75);
-  advance(g, g.clock + 25);
-  assert.equal(b.shield, 50);
+  assert.equal(b.shield, 88);
+  advance(g, g.clock + 100);
+  assert.equal(b.shield, 76);
   advance(g, g.clock + 350);
-  assert.equal(b.shield, 50);
+  assert.equal(b.shield, 76);
 });
 
 // Use a disposable local database named apogee_match_test with migrations

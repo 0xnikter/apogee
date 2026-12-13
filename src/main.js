@@ -1,3 +1,4 @@
+import { controller as stick, ease } from "../lib/handling.js";
 import { createBridge } from "./bridge.js";
 import { createRenderer } from "./world.js";
 let bridge, renderer;
@@ -255,6 +256,31 @@ let sim,
 const dialog = $("modal"),
   fx = $("fx"),
   ctx = fx.getContext("2d");
+let adaptive = 1,
+  windowSeconds = 0,
+  frames = 0,
+  cooldown = 2;
+function regulate(dt) {
+  if (prefs.quality !== "Auto" || dialog.open) return;
+  cooldown -= dt;
+  if (cooldown > 0) return;
+  windowSeconds += dt;
+  frames++;
+  if (windowSeconds < 2.1) return;
+  const fps = frames / windowSeconds;
+  const next =
+    fps < 38
+      ? Math.max(0.7, adaptive - 0.1)
+      : fps > 56
+        ? Math.min(1, adaptive + 0.05)
+        : adaptive;
+  frames = windowSeconds = 0;
+  if (Math.abs(next - adaptive) > 0.01) {
+    cooldown = next < adaptive ? 1.5 : 6;
+    adaptive = next;
+    fit();
+  }
+}
 function renderScale(quality) {
   const dpr = window.devicePixelRatio || 1;
   const [ratio, cap] = {
@@ -263,7 +289,10 @@ function renderScale(quality) {
     Ultra: [Math.max(1.6, dpr), 8400000],
     Low: [0.8, 1300000],
   }[quality];
-  return Math.min(ratio, Math.sqrt(cap / (innerWidth * innerHeight)));
+  return (
+    Math.min(ratio, Math.sqrt(cap / (innerWidth * innerHeight))) *
+    (quality === "Auto" ? adaptive : 1)
+  );
 }
 function resolution() {
   const q = renderScale(prefs.quality);
@@ -1020,11 +1049,16 @@ function settings() {
           "</button>"
         : "") +
       '<span class="sub">Controls</span>' +
-      row("Steer in arena / worlds", "WASD or drag") +
+      row("Turn / speed", "A D / W S") +
+      row("Lift or pitch", "↑ ↓ or E Q") +
+      row("Look / recenter", "Drag / L") +
+      row("Lock view", "Y") +
+      row("Land / exit vehicle", "Space / F") +
+      row("Contracts / pilots", "J / B") +
       row("Fire / boost", "Space / Shift") +
       row("Change speed", "Scroll or + / −") +
       row("Cockpit / cinema", "C / H") +
-      row("Guided / free flight on worlds", "G / X") +
+      row("Guide / exit trial", "G / X") +
       row("Flyby camera on worlds", "K") +
       row("Flight menu", "Esc") +
       '<span class="sub">Exploration</span>' +
@@ -1640,10 +1674,28 @@ canvas.onwheel = (e) => {
     s.zoom = clamp(s.zoom * Math.exp(e.deltaY * 0.0011), 0.48, 2.7);
 };
 const pressed = (...codes) => Number(codes.some((c) => keys[c]));
+const axes = stick();
+let previousMode,
+  vertical = 0;
 function simulate(dt) {
-  const hr = pressed("KeyD", "ArrowRight") - pressed("KeyA", "ArrowLeft");
-  const vr = pressed("KeyW", "ArrowUp") - pressed("KeyS", "ArrowDown");
-  const up = pressed("KeyE") - pressed("KeyQ");
+  if (previousMode !== phase) {
+    axes.reset();
+    vertical = 0;
+    previousMode = phase;
+  }
+  const separate = ["station", "space", "battle"].includes(phase);
+  const arrows = pressed("ArrowUp") - pressed("ArrowDown");
+  const { yaw: hr, pitch: vr } = axes.step(
+    pressed("KeyD", "ArrowRight") - pressed("KeyA", "ArrowLeft"),
+    pressed("KeyW") - pressed("KeyS") || (separate ? 0 : arrows),
+    dt,
+  );
+  const up = (vertical = ease(
+    vertical,
+    pressed("KeyE") - pressed("KeyQ") || (separate ? arrows : 0),
+    dt,
+    0.12,
+  ));
   s.t += dt;
   s.age += dt;
   charge -= dt;
@@ -1827,11 +1879,7 @@ function simulate(dt) {
         0.18,
         2.6,
       );
-      s.lift = clamp(
-        s.lift + (up + pressed("ArrowUp") - pressed("ArrowDown")) * dt * 0.52,
-        -0.96,
-        2,
-      );
+      s.lift = clamp(s.lift + up * dt * 0.52, -0.96, 2);
     }
     s.lon += Math.cos(direction) * dt * 0.006 * speedFactor;
     s.lat += Math.sin(direction) * dt * 0.006 * speedFactor;
@@ -2087,6 +2135,7 @@ function frame(now) {
   previous = now;
   if (document.hidden) return;
   if (bridge?.mode() && !preview) {
+    if (bridge.mode() !== "lobby") regulate(dt);
     bridge.frame(dt);
     return;
   }

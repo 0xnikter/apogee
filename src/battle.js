@@ -64,6 +64,8 @@ export function battle({ first, practice, score, fail, post }, onEvent) {
           z: dz,
           yaw: wrap(dest.yaw - local.yaw),
           pitch: dest.pitch - local.pitch,
+          yawRate: (dest.yawRate || 0) - (local.yawRate || 0),
+          pitchRate: (dest.pitchRate || 0) - (local.pitchRate || 0),
         };
         local = {
           ...dest,
@@ -72,6 +74,8 @@ export function battle({ first, practice, score, fail, post }, onEvent) {
           z: local.z,
           yaw: local.yaw,
           pitch: local.pitch,
+          yawRate: local.yawRate || 0,
+          pitchRate: local.pitchRate || 0,
         };
       }
     }
@@ -134,7 +138,7 @@ export function battle({ first, practice, score, fail, post }, onEvent) {
     } else if (!snapshot.restart) {
       predict(local, input, dt);
       if (correction) {
-        const a = 1 - Math.exp(-dt * 11);
+        const a = 1 - Math.exp(-dt * 6);
         for (const k in correction) {
           local[k] += correction[k] * a;
           correction[k] *= 1 - a;
@@ -144,8 +148,16 @@ export function battle({ first, practice, score, fail, post }, onEvent) {
     const lead = practice
       ? 0
       : Math.min(0.36, (performance.now() - received + latency * 0.44) / 1000);
+    const display =
+      practice && !snapshot.restart
+        ? predict(
+            { ...local },
+            input,
+            Math.max(0, botTime - snapshot.clock) * 0.001,
+          )
+        : local;
     const players = snapshot.players.map((p) => {
-      if (p.id === local.id) return local;
+      if (p.id === local.id) return display;
       if (!lead || p.respawn || snapshot.restart) return p;
       const d = direction(p);
       return {
@@ -156,7 +168,7 @@ export function battle({ first, practice, score, fail, post }, onEvent) {
       };
     });
     return {
-      p: local,
+      p: display,
       players,
       snap: snapshot,
       online,
