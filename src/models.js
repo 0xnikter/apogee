@@ -57,7 +57,20 @@ export function batch(g) {
   g.traverse((o) => {
     if (!o.isMesh) return;
     let geo = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
-    geo.applyMatrix4(inv.clone().multiply(o.matrixWorld));
+    const xform = inv.clone().multiply(o.matrixWorld);
+    geo.applyMatrix4(xform);
+    if (xform.determinant() < 0) {
+      for (const a of Object.values(geo.attributes)) {
+        const d = a.array,
+          n = a.itemSize;
+        for (let j = 0; j < d.length; j += n * 3)
+          for (let k = 0; k < n; k++) {
+            const v = d[j + k];
+            d[j + k] = d[j + k + n];
+            d[j + k + n] = v;
+          }
+      }
+    }
     if (!sets.has(o.material)) sets.set(o.material, []);
     sets.get(o.material).push(geo);
   });
@@ -332,69 +345,6 @@ export function satellite(military = false) {
         1.12;
   }
   return batch(p);
-}
-export function roadster() {
-  const car = group(),
-    paint = mat(0xce0921, 0.43, 0.21);
-  ball(car, paint, 0, 0, 0, 2.47, 0.53, 1.05);
-  box(car, paint, 0, -0.19, 0, 4.35, 0.46, 1.91);
-  box(car, black, -0.17, 0.46, 0, 2, 0.08, 1.56);
-  const glass = mat(0x1e435a, 0.38, 0.15);
-  box(car, glass, 0.94, 0.748, 0, 0.06, 0.96, 1.65).rotation.z = 0.82;
-  for (let i of [-1, 1]) {
-    for (let j of [-1, 1]) {
-      let x = i * 1.56,
-        z = j * 0.97;
-      ball(car, paint, x, 0.01, j * 0.83, 0.71, 0.51, 0.28);
-      ring(car, black, x, -0.313, z, 0.39, 0.148);
-      cyl(car, alloy, x, -0.313, j * 1.03, 0.31, 0.16).rotation.x = PI / 2;
-      for (let k = 0; k < 5; k++)
-        box(car, 0x454954, x, -0.313, j * 1.12, 0.031, 0.54, 0.03).rotation.z =
-          k * 0.63;
-      ball(
-        car,
-        i > 0 ? led : red,
-        i * 2.186,
-        0.15,
-        j * 0.595,
-        0.178,
-        0.113,
-        0.21,
-      );
-    }
-    rod(car, paint, [1.36, 0.41, i * 0.846], [0.55, 1.105, i * 0.846], 0.052);
-    box(car, black, -0.79, 0.65, 0.412 * i, 0.3, 0.78, 0.62).rotation.z = 0.21;
-    ball(car, paint, 0.64, 0.59, 1.12 * i, 0.2, 0.094, 0.1);
-  }
-  box(car, black, 2.325, -0.099, 0, 0.126, 0.21, 0.95);
-  ball(car, white, -0.36, 0.839, 0.39, 0.31, 0.44, 0.28);
-  ball(car, white, -0.39, 1.336, 0.39, 0.328);
-  ball(car, black, -0.202, 1.359, 0.39, 0.21, 0.237, 0.29);
-  rod(car, white, [-0.3, 1, 0.65], [0.36, 0.784, 0.654], 0.115);
-  return batch(car);
-}
-export function citadel() {
-  const g = group(),
-    acid = glow(0xff642a);
-  for (let i = 0; i < 3; i++) {
-    ring(g, alloy, 0, 0, -i * 0.78, 5 + i * 0.86, 0.34, 12);
-    ring(g, acid, 0, 0, 0.336 - i * 0.78, 5 + i * 0.86, 0.047, 12);
-  }
-  for (let i = 0; i < 72; i++) {
-    let b = group(g);
-    b.rotation.z = (i * PI) / 36;
-    box(b, i % 2 ? dark : alloy, 0, 5.75, -0.78, 0.454, 1.06, 2.23);
-    if (i % 3 === 0) box(b, acid, 0, 5.78, 0.42, 0.09, 0.92, 0.19);
-    if (i % 9 === 0) {
-      box(b, dark, 0, 4, -0.54, 0.32, 5.5, 0.72);
-      box(b, alloy, 0, 6.7, -0.65, 0.71, 2.8, 1.8);
-    }
-  }
-  const core = mesh(g, new T.OctahedronGeometry(2), alloy);
-  core.scale.y = 1.65;
-  ring(g, acid, 0, 0, 0, 2.56, 0.14);
-  ball(g, acid, 0, 0, 1.76, 0.66);
-  return batch(g);
 }
 export function enemy() {
   let g = group();

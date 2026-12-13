@@ -24,7 +24,7 @@ export function network(state, onData, onDisconnect) {
     last = 0,
     wasPlaying = false;
   async function sync(op = null) {
-    if (local) {
+    if (local && !window.AP_LOCAL_TEST) {
       onDisconnect();
       return false;
     }
@@ -80,12 +80,17 @@ export function network(state, onData, onDisconnect) {
   }
   addEventListener("pagehide", leave);
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) leave();
-    else sync();
+    if (document.hidden) {
+      if (!state()?.inDuel) leave();
+    } else sync();
   });
   setInterval(() => {
-    if (!document.hidden && Date.now() - last > (state() ? 4900 : 14000))
+    if (
+      !document.hidden &&
+      !state()?.inDuel &&
+      Date.now() - last > (state() ? 2550 : 14000)
+    )
       sync();
-  }, 1000);
+  }, 500);
   return sync;
 }

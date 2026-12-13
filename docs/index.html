@@ -12,9 +12,23 @@
       content="Pilot a rocket, dock with the International Space Station and explore our solar system in a 3D space flight simulator."
     />
     <link rel="icon" href="icon.svg" />
+    <meta
+      property="og:title"
+      content="APOGEE • Can you escape Helix in 60 seconds?"
+    />
+    <meta
+      property="og:description"
+      content="Fly through a convoy above Saturn, dodge drones or challenge a friend to a duel. Play in your browser."
+    />
+    <meta
+      property="og:image"
+      content="https://0xnikter.github.io/apogee/assets/helix.jpg"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:creator" content="@0xnick__" />
     <title>APOGEE — Spaceflight Simulator</title>
     <link rel="preload" href="assets/pad0.webp" as="image" />
-    <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="style.css?v=helix4" />
   </head>
   <body data-phase="pad">
     <div id="sky">
@@ -29,10 +43,24 @@
     <header>
       <div class="brand"><img src="icon.svg" alt="" />APOGEE</div>
       <div class="bar">
-        <button id="map" class="glass" title="Mission map (M)">
-          <i data-i="Orbit"></i><span>Mission map</span>
+        <button id="run" class="glass" title="Daily mission (G)">
+          <i data-i="Crosshair"></i>Helix Run
+        </button>
+        <button
+          id="map"
+          class="glass"
+          title="Navigation (M)"
+          aria-label="Navigation"
+        >
+          <i data-i="Orbit"></i><span>Navigation</span>
+        </button>
+        <button id="deep" class="glass" title="Plot a course to Deep Space (J)">
+          <i data-i="FastForward"></i>Deep Space
         </button>
         <div class="sep"></div>
+        <button id="runPause" aria-label="Pause run" class="round">
+          <i data-i="Pause"></i>
+        </button>
         <button id="audio" class="round" title="Sound (V)" aria-label="Sound">
           <i data-i="Volume2"></i>
         </button>
@@ -137,8 +165,43 @@
         ><button data-key="KeyA">◀</button><button data-key="KeyS">▼</button
         ><button data-key="KeyD">▶</button>
       </div>
+      <div id="objective">
+        <div id="task"></div>
+        <div class="track"><div id="clockline"></div></div>
+        <b id="countdown"></b>
+      </div>
       <div id="cross" hidden></div>
+      <div id="transit">
+        <div id="routeName"></div>
+        <div class="track"><div id="progress"></div></div>
+        <div id="leg"></div>
+      </div>
     </section>
+    <button
+      id="radar"
+      class="glass"
+      aria-expanded="false"
+      title="Pilot radar (R)"
+    >
+      <i data-i="SatelliteDish"></i> Radar <span id="nContacts">–</span>
+    </button>
+    <aside id="contacts" hidden>
+      <div class="radarHead">
+        <strong>Pilot radar</strong><small id="radarStatus"></small
+        ><button aria-label="Close radar" id="dismiss">
+          <i data-i="X"></i>
+        </button>
+      </div>
+      <div class="scope">
+        <div id="dots"></div>
+        <div id="contactList"></div>
+      </div>
+      <div id="targetInfo"></div>
+      <div id="contactActions"></div>
+      <div class="profile"><b id="pilot"></b><span id="rank"></span></div>
+      <div class="track"><div id="rankbar"></div></div>
+      <div id="ships"></div>
+    </aside>
     <button
       id="hideHud"
       class="round"
@@ -150,7 +213,13 @@
     <div id="count" hidden></div>
     <div id="flash"></div>
     <footer>
-      <button id="route" title="Open mission map"></button>
+      <a
+        class="byline"
+        href="https://x.com/0xnick__"
+        target="_blank"
+        rel="noopener noreferrer"
+        >By @0xnick__</a
+      >
       <div class="cameras glass" role="group" aria-label="Camera">
         <button id="outside" aria-pressed="true" title="Exterior view (C)">
           <i data-i="Video"></i>Exterior
@@ -170,6 +239,6 @@
       </div>
       <div id="content"></div>
     </dialog>
-    <script src="app.js" defer></script>
+    <script src="app.js?v=helix4" defer></script>
   </body>
 </html>

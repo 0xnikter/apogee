@@ -1,3 +1,6 @@
+import { sortie, daily, pulse, move, drawRun } from "./run.js";
+import { sound } from "./audio.js";
+import { createRadar } from "./radar.js";
 import {
   createElement,
   ChevronLeft,
@@ -71,11 +74,32 @@ const rockets = [
   ["Soyuz-2.1a", "Russia", "Roscosmos", 46, "310", 3, 2, "Soyuz MS"],
 ];
 const sites = [
-  ["Cape Canaveral", "Florida, USA", "28.5° N · 80.6° W", -80.6, 28.5, 0],
-  ["Kennedy Space Center", "Florida, USA", "28.6° N · 80.7° W", -80.7, 28.6, 1],
-  ["Baikonur", "Kazakhstan", "45.9° N · 63.3° E", 63.3, 45.9, 2],
-  ["Vandenberg", "California, USA", "34.7° N · 120.6° W", -120.6, 34.7, 0],
-  ["Vostochny", "Amur Oblast, Russia", "51.9° N · 128.3° E", 128.3, 51.9, 2],
+  ["Cape Canaveral", "Florida, USA", "28.6° N · 80.6° W", -80.5772, 28.5619, 0],
+  [
+    "Kennedy Space Center",
+    "Florida, USA",
+    "28.6° N · 80.7° W",
+    -80.6208,
+    28.6272,
+    1,
+  ],
+  ["Baikonur", "Kazakhstan", "45.9° N · 63.3° E", 63.342, 45.996, 2],
+  [
+    "Vandenberg",
+    "California, USA",
+    "34.7° N · 120.6° W",
+    -120.6107,
+    34.6321,
+    0,
+  ],
+  [
+    "Vostochny",
+    "Amur Oblast, Russia",
+    "51.9° N · 128.3° E",
+    128.334,
+    51.884,
+    2,
+  ],
 ];
 let rocket = 0,
   base = 0,
@@ -87,19 +111,6 @@ function toast(text) {
   $("toast").className = "show";
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => ($("toast").className = ""), 2800);
-}
-function route(n) {
-  $("route").innerHTML = ["Launch", "Orbit", "ISS", "Deep space"]
-    .map(
-      (s, i) =>
-        (i ? "<i></i>" : "") +
-        '<span class="' +
-        (n === i ? "on" : n > i ? "done" : "") +
-        '"><b></b>' +
-        s +
-        "</span>",
-    )
-    .join("");
 }
 function change(i, s) {
   rocket = (i + 3) % 3;
@@ -139,7 +150,6 @@ function change(i, s) {
 }
 $("prev").onclick = () => change(rocket - 1);
 $("next").onclick = () => change(rocket + 1);
-route(0);
 import { network } from "./network.js";
 import { engine, asset } from "./world.js";
 import { PI, TAU, V, clamp, mix } from "./models.js";
@@ -157,6 +167,7 @@ const planets = [
   ["neptune", "Neptune", "neptune", 16.4, 990],
 ];
 const points = [
+  ["deep", "Deep Space", "Outer fleet", "FastForward"],
   ["iss", "ISS", "Dock & explore", "Satellite"],
   ["starlink", "Starlink", "Satellite train", "SatelliteDish"],
   ["roadster", "Tesla Roadster", "Solar flyby", "Car"],
@@ -241,10 +252,29 @@ let sim,
 const dialog = $("modal"),
   fx = $("fx"),
   ctx = fx.getContext("2d");
+function renderScale(quality) {
+  const dpr = window.devicePixelRatio || 1;
+  const [ratio, cap] = {
+    Auto: [Math.min(dpr, innerWidth < 800 ? 1.4 : 1.75), 3600000],
+    High: [Math.max(1.25, Math.min(2, dpr)), 5600000],
+    Ultra: [Math.max(1.6, dpr), 8400000],
+    Low: [0.8, 1300000],
+  }[quality];
+  return Math.min(ratio, Math.sqrt(cap / (innerWidth * innerHeight)));
+}
+function resolution() {
+  const q = renderScale(prefs.quality);
+  return (
+    prefs.quality +
+    " · " +
+    Math.floor(q * innerWidth) +
+    " × " +
+    Math.floor(q * innerHeight)
+  );
+}
 function fit() {
-  let q = { High: 2, Auto: innerWidth < 800 ? 1.18 : 1.55, Low: 0.8 }[
-    prefs.quality
-  ];
+  const q = renderScale(prefs.quality);
+  if ($("quality")) $("quality").querySelector("b").textContent = resolution();
   sim?.resize(q);
   const d = Math.min(devicePixelRatio, 1.5);
   fx.width = innerWidth * d;
@@ -328,6 +358,7 @@ function resetView() {
   s.zoom = 1;
 }
 function setCam(active) {
+  if (["duel", "run"].includes(phase)) return;
   if (active && !ensure()) return;
   cam = active;
   resetView();
@@ -344,7 +375,8 @@ $("outside").onclick = () => setCam(false);
 $("inside").onclick = () => setCam(true);
 let quiet = false;
 function toggleHUD() {
-  if (phase === "pad" || phase === "count") return;
+  if (["pad", "count", "duel", "run"].includes(phase)) return;
+  radar.hide();
   quiet = !quiet;
   document.body.classList.toggle("quiet", quiet);
   $("hideHud").title = quiet ? "Show instruments (H)" : "Hide instruments (H)";
@@ -355,20 +387,44 @@ const updateText = (id, text) => {
 };
 function phaseTo(v) {
   if (quiet) toggleHUD();
+  radar.hide();
   phase = v;
   s.phase = v;
   s.peers = [];
-  if (["count", "space", "pad", "station", "battle", "dock"].includes(v))
+  if (
+    [
+      "count",
+      "space",
+      "pad",
+      "station",
+      "battle",
+      "dock",
+      "warp",
+      "run",
+      "crash",
+      "docked",
+    ].includes(v)
+  )
     queueMicrotask(() => sync());
   document.body.dataset.phase = v;
   $("preflight").hidden = v !== "pad";
   $("hud").hidden = ["pad", "count"].includes(v);
   $("count").hidden = v !== "count";
   $("sky").style.opacity = !cam && ["pad", "count"].includes(v) ? "1" : "0";
-  $("map").disabled = ["count", "warp"].includes(v);
-  document.querySelector(".cameras").hidden = v === "station";
-  $("cross").hidden = !["dock", "battle"].includes(v);
-  $("timebar").hidden = v === "pad" || v === "count";
+  $("run").hidden = !(v === "pad" || v === "space");
+  $("map").disabled = ["count", "warp", "duel", "run"].includes(v);
+  $("deep").hidden =
+    ["count", "warp", "battle", "duel", "run"].includes(v) ||
+    (v === "space" && s.target === "deep");
+
+  document.querySelector(".cameras").hidden = [
+    "station",
+    "crash",
+    "duel",
+    "run",
+  ].includes(v);
+  $("cross").hidden = !["dock", "battle", "duel"].includes(v);
+  $("timebar").hidden = ["pad", "count", "duel", "run"].includes(v);
   $("warp").disabled = ["dock", "battle", "station", "warp"].includes(v);
   if ($("warp").disabled) scaleTime(1);
   $("padkeys").hidden = ![
@@ -377,6 +433,8 @@ function phaseTo(v) {
     "ascent",
     "station",
     "battle",
+    "duel",
+    "run",
   ].includes(v);
   $("assist").textContent = "";
   controls("");
@@ -425,10 +483,12 @@ function record(key) {
 }
 function home() {
   close();
+  s.follow = null;
+  s.followTarget = null;
   phaseTo("pad");
+  change(rocket);
   nextTarget = "earth";
   setCam(false);
-  route(0);
   pause(false);
   scaleTime(1);
   elapsed = 0;
@@ -455,7 +515,7 @@ function start(dest = "earth") {
   s.id = rocket;
   s.name = rockets[rocket][7];
   s.base = base;
-  s.lon = ((-90 - sites[base][3]) * PI) / 180;
+  s.lon = (sites[base][3] * PI) / 180;
   s.lat = (sites[base][4] * PI) / 180;
   s.body = "earth_daymap";
   s.world = null;
@@ -463,6 +523,8 @@ function start(dest = "earth") {
   s.lift = 0;
   s.bank = 0;
   s.nose = 0;
+  s.offset.set(0, 0, 0);
+  s.height = 0;
   s.alt = 0;
   s.speed = "0.00";
   speedFactor = 1;
@@ -491,19 +553,30 @@ const customById = (id) =>
   worlds.find((x) => x.id === id) || shared.find((x) => x.id === id);
 const dataById = (id) =>
   planets.find((x) => x[0] === id) || points.find((x) => x[0] === id);
-const nameOf = (id) => customById(id)?.name || dataById(id)?.[1] || "Earth";
+const nameOf = (id) =>
+  id === "interior"
+    ? "ISS interior"
+    : customById(id)?.name || dataById(id)?.[1] || "Earth";
 function orbit(id, reset = true) {
   const world = customById(id),
     def = planets.find((x) => x[0] === id);
   s.target = id;
+  s.collision = false;
+  s.relative = new V();
+  if (s.followTarget !== id) s.follow = null;
   s.body =
     world?.map ||
     def?.[2] ||
-    (id === "roadster" ? "mars" : id === "citadel" ? "saturn" : "earth_daymap");
+    (id === "roadster"
+      ? "mars"
+      : ["citadel", "deep"].includes(id)
+        ? "saturn"
+        : "earth_daymap");
   s.world = world || null;
   phaseTo("space");
   scaleTime(1);
   s.offset.set(0, 0, 0);
+  s.range = 88;
   s.velocity.set(0, 0, 0);
   const planet = !!(world || def);
   s.dx = s.dy = 0;
@@ -514,15 +587,24 @@ function orbit(id, reset = true) {
   direction = 0;
   speedFactor = 1;
   if (reset) resetView();
-  route(id === "earth" ? 1 : id === "iss" ? 2 : 3);
   record(id);
-  const travel = (x) => () => jump(x);
+  const travel = (x) => () => showMap(x);
   const help = "W/S  Speed   ·   A/D  Turn\n↑/↓  Altitude   ·   Drag  Look";
-  $("assist").innerText = help;
+  $("assist").textContent = help;
   if (!planet)
-    $("assist").innerText =
+    $("assist").textContent =
       "W/S  Forward & back   ·   A/D  Strafe\nQ/E  Down & up   ·   Drag  Look";
-  if (planet) {
+  if (id === "deep") {
+    ui("Outer system", "Deep Space", "Saturn rendezvous", "Sector", "Convoy");
+    controls(
+      "",
+      "Helix Citadel",
+      () => showMap("citadel"),
+      "Shield",
+      "Find Sentinel",
+      () => showMap("relay"),
+    );
+  } else if (planet) {
     ui("Free flight", nameOf(id), "In orbit  /  " + s.name);
     const dest = id === "earth" ? "iss" : "earth";
     controls(
@@ -530,7 +612,7 @@ function orbit(id, reset = true) {
       id === "earth" ? "Approach ISS" : "Return to Earth",
       travel(dest),
       "Orbit",
-      weapon ? "Fire pulse" : "Explore space",
+      weapon ? "Fire pulse" : "Navigation",
       weapon ? () => fire(innerWidth / 2, innerHeight * 0.63) : showMap,
     );
   } else if (id === "iss" || id === "relay") {
@@ -545,7 +627,7 @@ function orbit(id, reset = true) {
       relay ? "Link satellite" : "Start docking",
       dock,
       "LocateFixed",
-      "Free flight",
+      "Earth orbit",
       travel("earth"),
     );
   } else if (id === "citadel") {
@@ -555,7 +637,7 @@ function orbit(id, reset = true) {
       weapon ? "Start battle" : "Find Sentinel",
       weapon ? battle : travel("relay"),
       "Shield",
-      "Explore space",
+      "Navigation",
       showMap,
     );
   } else {
@@ -567,28 +649,43 @@ function orbit(id, reset = true) {
         : "Communications satellites",
     );
     controls(
-      "Drag to orbit the scene",
+      "",
       id === "roadster" ? "Fly to Mars" : "Find the Roadster",
       travel(id === "roadster" ? "mars" : "roadster"),
       "Navigation",
-      "Explore space",
+      "Navigation",
       showMap,
     );
   }
 }
 function jump(id) {
+  const origin = fromHere();
   close();
   pause(false);
   if (phase === "pad") {
     start(id);
-    return;
+    if (!sim || id === "earth") return;
   }
-  if (id === "iss") sim.loadISS();
+  if (id === "iss" || id === "interior") sim.loadISS();
+  if (phase === "station" || phase === "crash") setCam(false);
   phaseTo("warp");
   nextTarget = id;
+  s.travelTime = duration(id);
+  s.destination = id;
   resetView();
-  ui("Transfer", nameOf(id), "Engaging time compression");
-  beep(75, 1.45, 0.19, 620);
+  ui("Hyperspace", nameOf(id), "");
+  updateText("routeName", origin + "  →  " + nameOf(id));
+  updateText("leg", "Spooling up");
+  $("progress").style.width = "0%";
+  controls(
+    "",
+    "Skip jump",
+    () => {
+      s.t = s.travelTime;
+    },
+    "FastForward",
+  );
+  sound("jump");
 }
 function dock() {
   phaseTo("dock");
@@ -617,7 +714,7 @@ function dock() {
     "Abort",
     () => orbit(s.target),
   );
-  $("assist").innerText =
+  $("assist").textContent =
     "W/S  Up & down   ·   A/D  Strafe\nApproach starts when aligned.";
 }
 function completeDock() {
@@ -634,7 +731,7 @@ function completeDock() {
     controls(
       "",
       "Helix Citadel",
-      () => jump("citadel"),
+      () => showMap("citadel"),
       "Shield",
       "Select planet",
       showMap,
@@ -654,7 +751,6 @@ const modules = [
 ];
 function enterISS() {
   phaseTo("station");
-  route(2);
   resetView();
   s.target = "iss";
   s.body = "earth_daymap";
@@ -680,7 +776,7 @@ function stationUI(i) {
     "Pressure",
     "Oxygen",
   );
-  $("assist").innerText =
+  $("assist").textContent =
     "WASD  Float   ·   Q/E  Down / up\nDrag to turn your head";
   controls(
     "",
@@ -718,10 +814,38 @@ function battle() {
     "Retreat",
     () => orbit("citadel"),
   );
-  $("assist").innerText =
+  $("assist").textContent =
     "Move with WASD · Tap a target\nSpace fires at the nearest drone.";
 }
 function fire(x, y) {
+  if (phase === "run") {
+    if (charge > 0 || paused || dialog.open) return;
+    const g = s.run.gates.find((g) => !g.done && g.when - s.t < 4.2);
+    if (g && x != null) {
+      const [u, v] = sim.project(
+        g.x * Math.min(1, innerWidth / innerHeight) * 3.52,
+        g.y * 2.36,
+        0,
+      );
+      if (Math.hypot(u - x, v - y) < 32) {
+        s.run.pointer = [g.x, g.y];
+        return;
+      }
+    }
+    const hit = pulse(s, sim, x, y);
+    shots.push({
+      x: hit?.[0] ?? x ?? innerWidth / 2,
+      y: hit?.[1] ?? y ?? innerHeight / 2,
+      time: 0,
+    });
+    sound("pulse");
+    charge = 0.29;
+    return;
+  }
+  if (phase === "duel") {
+    duelShot(x, y);
+    return;
+  }
   if (!weapon || paused || dialog.open || charge > 0) return;
   let battle = phase === "battle",
     mx = x ?? innerWidth / 2,
@@ -745,6 +869,7 @@ function fire(x, y) {
       enemy.active = false;
       score++;
       [mx, my] = sim.project(enemy.x, enemy.y, enemy.z);
+      sound("burst", enemy.x / 7);
       shock = 0.08;
       if (score === 8) {
         finishBattle(true);
@@ -753,7 +878,7 @@ function fire(x, y) {
   }
   shots.push({ x: mx, y: my, time: 0 });
   charge = 0.16;
-  beep(960, 0.21, 0.23, 71);
+  sound("pulse");
 }
 function finishBattle(win) {
   phaseTo("victory");
@@ -849,6 +974,8 @@ $("site").onclick = () => {
   );
 };
 function settings() {
+  if (phase === "duel") return;
+  radar.hide();
   const row = (text, v) =>
     '<div class="key">' + text + "<kbd>" + v + "</kbd></div>";
   modal(
@@ -859,7 +986,7 @@ function settings() {
       '<button class="option" id="music">Ambient score <b>' +
       (prefs.music ? "On" : "Off") +
       '</b></button><button class="option" id="quality">Graphics <b>' +
-      prefs.quality +
+      resolution() +
       "</b></button>" +
       (phase !== "pad"
         ? '<button class="option" id="restart">End flight & return to launch ' +
@@ -870,13 +997,16 @@ function settings() {
       row("Look around / recenter", "Drag / double-tap") +
       row("Exterior zoom", "Wheel / pinch") +
       row("Launch / primary action", "Space") +
-      row("Change camera / map", "C / M") +
+      row("Camera / navigation", "C / M") +
+      row("Plot Deep Space jump", "J") +
       row("Steer / move in ISS", "W A S D") +
       row("Altitude / float down & up", "↑ ↓ / Q E") +
+      row("Daily mission", "G") +
+      row("Pilot radar / ship", "R") +
       row("Time scale / pause", "T / P") +
       row("Hide instruments", "H") +
       row("Fire after relay link", "Click / tap") +
-      '<details><summary>About & credits</summary>Apogee is an independent simulation. Vehicles, ground views, station interiors and orbits are approximations. The locations of encounters, spacecraft capabilities and elapsed time are fictionalized for play. Sentinel and Helix are fictional.<br><br>ISS exterior adapted from <a target="_blank" rel="noopener" href="https://science.nasa.gov/resource/international-space-station-3d-model/">NASA / VTAD</a>. World maps and star field from <a target="_blank" rel="noopener" href="https://www.solarsystemscope.com/textures/">Solar System Scope</a>, resized and recolored under <a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Launch art created with Imagegen. <a target="_blank" rel="noopener" href="credits.txt">Software credits</a>.</details>',
+      '<details><summary>About & credits</summary>Apogee is an independent simulation. Vehicles, ground views, station interiors and orbits are approximations. The locations of encounters, spacecraft capabilities and elapsed time are fictionalized for play. Sentinel and Helix are fictional.<br><br>ISS exterior adapted from <a target="_blank" rel="noopener" href="https://science.nasa.gov/resource/international-space-station-3d-model/">NASA / VTAD</a>. World maps and star field from <a target="_blank" rel="noopener" href="https://www.solarsystemscope.com/textures/">Solar System Scope</a>, resized and recolored under <a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Launch art created with Imagegen. Terrain from USGS, NASA GIBS and Copernicus. Contains modified Copernicus Sentinel data (2025). <a target="_blank" rel="noopener" href="credits.txt">Software credits</a>.</details>',
   );
   $("music").onclick = () => {
     prefs.music = !prefs.music;
@@ -891,19 +1021,31 @@ function settings() {
     volume();
   };
   $("quality").onclick = () => {
-    let a = ["Auto", "High", "Low"];
-    prefs.quality = a[(a.indexOf(prefs.quality) + 1) % 3];
+    let a = ["Auto", "High", "Ultra", "Low"];
+    prefs.quality = a[(a.indexOf(prefs.quality) + 1) % a.length];
     save("prefs", prefs);
     fit();
-    $("quality").querySelector("b").textContent = prefs.quality;
   };
   if ($("restart")) $("restart").onclick = home;
 }
 $("options").onclick = settings;
 const esc = (str) =>
   str.replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
-function showMap() {
-  if (["count", "warp"].includes(phase)) return;
+const duration = (id) =>
+  ["iss", "starlink", "relay", "interior"].includes(id)
+    ? 4.2
+    : id === "deep" || id === "citadel"
+      ? 7
+      : 5.8;
+const fromHere = () =>
+  phase === "pad"
+    ? sites[base][0]
+    : phase === "station"
+      ? "ISS interior"
+      : nameOf(s.target);
+function showMap(selected) {
+  if (["count", "warp", "duel", "run"].includes(phase)) return;
+  radar.hide();
   const item = (id, title, sub, icon) =>
     '<button data-to="' +
     id +
@@ -924,14 +1066,24 @@ function showMap() {
     '" style="background-image:radial-gradient(circle at 30% 26%,#adcaff16 13%,#28558e24 43%,#060f29cf 66%,#000 85%),url(' +
     asset(map + ".webp") +
     ');background-size:cover,220% 100%"></span>';
+  const direct = typeof selected === "string";
+  const route = direct
+    ? selected
+    : phase === "pad"
+      ? "earth"
+      : s.target === "earth"
+        ? "iss"
+        : s.target === "deep"
+          ? "citadel"
+          : "deep";
+  const tip =
+    $("assist").textContent ||
+    (phase === "pad"
+      ? "Use Launch rocket for the full ascent. Choose Hyperspace to start in space."
+      : "Drag to look around.");
   modal(
-    "Mission map",
-    "<p>" +
-      (phase === "pad"
-        ? "Choose a destination to launch a flight."
-        : "Select a destination for an accelerated transfer.") +
-      "</p>" +
-      '<div class="destinations">' +
+    "Navigation",
+    '<div class="bridge"><section id="course"></section><div class="catalog"><span class="sub">Destinations</span><div class="destinations">' +
       points
         .map(([id, n, d, icon]) =>
           item(id, n, d, '<span class="badge">' + ic(icon) + "</span>"),
@@ -976,15 +1128,66 @@ function showMap() {
           ic("RotateCcw") +
           "</button>"
         : "") +
-      '<input id="file" type="file" accept=".json,application/json" hidden>',
+      '</div></div><input id="file" type="file" accept=".json,application/json" hidden>',
     true,
   );
+  dialog.classList.add("nav");
+  renderShared();
+  function plot(id) {
+    const same =
+      phase !== "pad" &&
+      (phase === "station" ? id === "interior" : s.target === id);
+    const launch = phase === "pad" && id === "earth";
+    const title = esc(nameOf(id)),
+      desc =
+        points.find((p) => p[0] === id)?.[2] ||
+        (id === "interior" ? "Board station" : "Orbital flight");
+    const time = launch ? [24, 27, 25][rocket] + 3 : duration(id);
+    const image = customById(id)?.map || planets.find((p) => p[0] === id)?.[2];
+    const scene = image
+      ? '<div class="navBody" style="background-image:url(' +
+        asset(image + ".webp") +
+        ')"></div>'
+      : '<div class="navScene" style="background-image:url(' +
+        asset("nav-" + (id === "interior" ? "iss" : id) + ".webp") +
+        ')"></div>';
+    $("course").innerHTML =
+      '<div class="courseArt">' +
+      scene +
+      "<small>" +
+      desc +
+      "</small><h3>" +
+      title +
+      "</h3></div>" +
+      '<div class="trip"><div><small>From</small><strong>' +
+      esc(fromHere()) +
+      '</strong></div><div class="path">' +
+      ic("Navigation") +
+      "</div><div><small>To</small><strong>" +
+      title +
+      "</strong></div></div>" +
+      '<div class="jumpLine"><span>' +
+      (same ? "Current location" : launch ? "Launch sequence" : "Hyperspace") +
+      "</span><b>" +
+      (same ? "" : time + " SEC") +
+      "</b></div>" +
+      '<button class="primary" id="engage">' +
+      ic(launch ? "Rocket" : "FastForward") +
+      (same ? "Resume flight" : launch ? "Launch rocket" : "Engage jump") +
+      "</button>" +
+      '<div class="navHint">' +
+      esc(tip) +
+      "</div>";
+    all(".target[data-to]").forEach((b) =>
+      b.setAttribute("aria-pressed", b.dataset.to === id),
+    );
+    $("engage").onclick = () => (same ? close() : jump(id));
+  }
   $("content").onclick = (e) => {
     const el = e.target.closest("[data-to]");
-    if (el) jump(el.dataset.to);
+    if (el) plot(el.dataset.to);
   };
-  renderShared();
-  sync();
+  plot(route);
   if ($("hangar")) $("hangar").onclick = home;
   $("create").onclick = () => studio();
   $("import").onclick = () => $("file").click();
@@ -1039,7 +1242,7 @@ function showMap() {
   };
 }
 $("map").onclick = showMap;
-$("route").onclick = showMap;
+$("deep").onclick = () => showMap("deep");
 const uid = () =>
   "world" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 function validateWorld(w) {
@@ -1233,6 +1436,27 @@ function studio(index = -1) {
     };
 }
 function keyAction(code) {
+  if (code === "KeyG" && !$("run").hidden) {
+    brief();
+    return;
+  }
+  if (phase === "run") {
+    if (code === "Space") fire();
+    if (code === "KeyP" || code === "Escape") {
+      pause(!paused);
+      $("runPause").innerHTML = ic(paused ? "Play" : "Pause");
+    }
+    if (code === "KeyV") $("audio").click();
+    return;
+  }
+  if (code === "KeyR" || (code === "Escape" && !$("contacts").hidden)) {
+    radar.toggle();
+    return;
+  }
+  if (phase === "duel") {
+    if (code === "Space") duelShot();
+    return;
+  }
   if (code === "Space") {
     if (phase === "pad") start();
     else if (
@@ -1243,10 +1467,11 @@ function keyAction(code) {
       fire(innerWidth / 2, innerHeight * 0.63);
     else if (!paused) action?.();
   }
-  if (code === "KeyC" && phase !== "station") setCam(!cam);
+  if (code === "KeyC" && !["station", "crash"].includes(phase)) setCam(!cam);
   if (code === "KeyH") toggleHUD();
   if (code === "KeyF") $("full").click();
   if (code === "KeyM") showMap();
+  if (code === "KeyJ") showMap("deep");
   if (code === "KeyP" && !$("hud").hidden) pause(!paused);
   if (code === "KeyV") $("audio").click();
   if (code === "KeyT" && !$("hud").hidden) $("warp").click();
@@ -1299,11 +1524,14 @@ function spacing() {
 }
 canvas.onpointerdown = (e) => {
   if (paused) return;
+  radar.hide();
   canvas.setPointerCapture(e.pointerId);
   fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   drag = {
     x: e.clientX,
     y: e.clientY,
+    startX: s.run?.x,
+    startY: s.run?.y,
     yaw: s.yaw,
     pitch: s.pitch,
     zoom: s.zoom,
@@ -1312,8 +1540,21 @@ canvas.onpointerdown = (e) => {
   };
 };
 canvas.onpointermove = (e) => {
-  if (!drag || !fingers.has(e.pointerId)) return;
+  if (!drag || !fingers.has(e.pointerId) || phase === "duel") return;
   fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (phase === "run") {
+    const dx = e.clientX - drag.x,
+      dy = e.clientY - drag.y;
+    if (Math.hypot(dx, dy) > 4) drag.moved = true;
+    if (drag.moved) {
+      const scale = Math.min(innerHeight, innerWidth);
+      s.run.pointer = [
+        clamp(drag.startX + dx / (scale * 0.33), -1, 1),
+        clamp(drag.startY - dy / (scale * 0.25), -1, 1),
+      ];
+    }
+    return;
+  }
   if (fingers.size === 2) {
     if (!cam && phase !== "station")
       s.zoom = clamp((drag.zoom * drag.gap) / spacing(), 0.48, 2.7);
@@ -1333,7 +1574,12 @@ canvas.onpointermove = (e) => {
   );
 };
 canvas.onpointerup = (e) => {
-  if (drag && !drag.moved) fire(e.clientX, e.clientY);
+  if (drag && !drag.moved) {
+    const beacon =
+      phase === "space" && !weapon ? sim.pick(e.clientX, e.clientY) : null;
+    if (beacon) showMap(beacon);
+    else fire(e.clientX, e.clientY);
+  }
   if (drag && phase === "pad" && !cam && Math.abs(e.clientX - drag.x) > 60)
     change(rocket + (e.clientX < drag.x ? 1 : -1));
   fingers.delete(e.pointerId);
@@ -1360,7 +1606,39 @@ function simulate(dt) {
   if (phase === "pad") return;
   if (phase !== "count") elapsed += dt;
   const t = s.t;
-  if (phase === "count") {
+  if (phase === "run") {
+    const r = s.run,
+      old = r.hit;
+    const ending = move(s, dt, hr, vr);
+    if (r.hit !== old) shock = 0.25;
+    updateText("mission", r.score.toLocaleString("en-US") + " pts");
+    updateText("val1", r.hp + "%");
+    updateText("val2", r.passes + " / 10");
+    updateText(
+      "task",
+      [
+        "Fly through the gates",
+        "Tap drones • Dodge red marks",
+        "Extract • Reach 6 gates",
+      ][r.stage],
+    );
+    updateText("countdown", Math.ceil(60 - t) + "s  /  " + r.kills + " drones");
+    $("clockline").style.width = 100 * clamp(1 - t / 60) + "%";
+    if (ending) debrief(ending);
+  } else if (phase === "duel") {
+    s.ax = clamp(s.ax + hr * 1.12 * dt, -1, 1);
+    s.ay = clamp(s.ay + vr * 1.12 * dt, -1, 1);
+    const match = s.duel;
+    s.bx = mix(s.bx, match.ox || 0, clamp(dt * 8));
+    s.by = mix(s.by, match.oy || 0, clamp(dt * 8));
+    const countdown = Math.ceil((s.beginAt - Date.now()) / 1000);
+    updateText(
+      "status",
+      countdown > 0 ? "Get ready · " + countdown : "Tap the rival ship to fire",
+    );
+    updateText("val1", match.shield + "%");
+    updateText("val2", match.remote + "%");
+  } else if (phase === "count") {
     const n = 3 - Math.floor(t);
     if (n <= 0) {
       flash();
@@ -1374,10 +1652,11 @@ function simulate(dt) {
   } else if (phase === "ascent") {
     const maximum = [24, 27, 25][rocket],
       f = clamp(t / maximum);
-    s.alt = (408 * f ** 2.35).toFixed(f < 0.25 ? 2 : 0);
+    s.height = 408 * f ** 3.25 + 0.009 * t * t * (1 - f);
+    s.alt = s.height.toFixed(f < 0.3 ? 2 : 0);
     s.speed = (7.66 * f ** 1.48).toFixed(2);
-    s.lon += 0.017 * dt + hr * 0.084 * dt;
-    s.lat += 0.07 * vr * dt;
+    s.lon += f * f * (0.008 + hr * 0.009) * dt;
+    s.lat += 0.008 * f * f * vr * dt;
     s.bank = clamp(s.bank + hr * dt * 0.86, -1, 1);
     s.nose = clamp(s.nose + vr * dt * 0.65, -1, 1);
     const i = t < 4 ? 0 : t < 8 ? 1 : t < 11 ? 2 : t < 15 ? 3 : t < 19 ? 4 : 5;
@@ -1403,11 +1682,22 @@ function simulate(dt) {
       if (next !== "earth") jump(next);
     }
   } else if (phase === "warp") {
-    if (t > 1.92) {
-      if (nextTarget === "iss" && !sim.ready()) {
-        s.t = 1.92;
+    const f = clamp(t / s.travelTime);
+    $("progress").style.width = f * 100 + "%";
+    updateText(
+      "leg",
+      f >= 1
+        ? "Final approach"
+        : (f < 0.23 ? "Departure" : f < 0.78 ? "Hyperspace" : "Arrival") +
+            "  ·  " +
+            (s.travelTime - t).toFixed(1) +
+            " s",
+    );
+    if (t >= s.travelTime) {
+      if (["iss", "interior"].includes(nextTarget) && !sim.ready()) {
+        s.t = s.travelTime;
         updateText(
-          "status",
+          "leg",
           sim.failed() ? "Station unavailable" : "Loading station geometry…",
         );
         if (sim.failed())
@@ -1429,6 +1719,12 @@ function simulate(dt) {
     }
   } else {
     const planet = planets.find((p) => p[0] === s.target);
+    if (phase === "space" && (planet || s.world)) {
+      const v = s.relative;
+      v.x = clamp(v.x + hr * dt * 4, -18, 18);
+      v.y = clamp(v.y + up * dt * 3, -9, 9);
+      v.z = clamp(v.z - vr * dt * 4, -24, 24);
+    }
     if (phase === "space" || phase === "battle") {
       s.bank = mix(s.bank, hr, clamp(dt * 4.1));
       s.nose = mix(s.nose, vr * 0.6, clamp(dt * 3.1));
@@ -1443,12 +1739,42 @@ function simulate(dt) {
         s.offset.z = clamp(
           s.offset.z,
           -(
-            { iss: 17, roadster: 3.4, starlink: 4.7, relay: 12, citadel: 22 }[
-              s.target
-            ] || 6
+            {
+              iss: 90,
+              deep: 40,
+              roadster: 3.4,
+              starlink: 4.7,
+              relay: 12,
+              citadel: 22,
+            }[s.target] || 6
           ),
           13,
         );
+      }
+      if (phase === "space" && s.target === "iss" && s.collision) {
+        const speed = s.velocity.length() / 0.255;
+        s.collision = false;
+        if (speed > 0.42) {
+          if (cam) setCam(false);
+          phaseTo("crash");
+          scaleTime(1);
+          s.impact = speed.toFixed(1);
+          ui("Hull breach", "Collision", "Capsule destroyed", "Impact", "Hull");
+          controls(
+            "",
+            "Retry approach",
+            () => orbit("iss"),
+            "RotateCcw",
+            "Navigation",
+            showMap,
+          );
+          shock = 0.5;
+          flash("#ff9d59");
+          sound("hurt");
+        } else {
+          s.offset.z += 0.1;
+          s.velocity.set(0, 0, 0);
+        }
       }
       direction += s.bank * dt * 1.1;
       speedFactor = clamp(
@@ -1462,8 +1788,8 @@ function simulate(dt) {
         2,
       );
     }
-    s.lon += Math.cos(direction) * dt * 0.035 * speedFactor;
-    s.lat += Math.sin(direction) * dt * 0.034 * speedFactor;
+    s.lon += Math.cos(direction) * dt * 0.006 * speedFactor;
+    s.lat += Math.sin(direction) * dt * 0.006 * speedFactor;
     s.alt = Math.round((planet?.[4] || 408) * (1 + s.lift * 0.46));
     s.speed = ((planet?.[3] || 7.66) * speedFactor).toFixed(2);
     if (phase === "station") {
@@ -1537,7 +1863,35 @@ function simulate(dt) {
       }
     }
   }
-  if (phase === "dock") {
+  if (phase === "run") {
+    return;
+  }
+  if (
+    phase === "space" &&
+    ["roadster", "relay", "starlink", "citadel"].includes(s.target)
+  ) {
+    updateText("metric1", "Range");
+    updateText("metric2", "Relative");
+    updateText("val1", Math.round(s.objectRange || 0) + " m");
+    updateText("val2", (s.velocity.length() * 3.5).toFixed(1) + " m/s");
+  } else if (phase === "space" && s.target === "iss") {
+    updateText("metric1", "Range");
+    updateText("metric2", "Relative");
+    updateText("val1", s.range.toFixed(1) + " m");
+    updateText("val2", (s.velocity.length() / 0.255).toFixed(1) + " m/s");
+    updateText(
+      "prompt",
+      s.range < 25 && s.velocity.z < -0.4 ? "Impact risk · Brake with S" : "",
+    );
+  } else if (phase === "crash") {
+    updateText("val1", s.impact + " m/s");
+    updateText("val2", "0%");
+  } else if (phase === "duel") {
+    /* Match telemetry is server-authoritative. */
+  } else if (phase === "space" && s.target === "deep") {
+    updateText("val1", "HELIX");
+    updateText("val2", "06");
+  } else if (phase === "dock") {
     updateText("val1", Math.round((s.dist - 1.5) * 5) + " m");
     updateText("val2", (Math.hypot(s.dx, s.dy) * 5).toFixed(1) + " m");
   } else if (phase === "battle" || phase === "victory") {
@@ -1568,39 +1922,32 @@ function effects(dt) {
     x = w / 2,
     y = h / 2;
   ctx.clearRect(0, 0, w, h);
-  if (phase === "ascent" && s.t > 7.1 && s.t < 9.7) {
-    const alpha = Math.pow(1 - Math.abs(8.4 - s.t) / 1.31, 1.55);
-    ctx.fillStyle = "rgba(200,218,237," + alpha + ")";
-    ctx.fillRect(0, 0, w, h);
-  }
-  if (phase === "dock") {
+  if (phase === "run") drawRun(ctx, s, sim);
+  if (phase === "duel") {
+    const [u, v] = sim.project(...s.rival.toArray());
+    const r = Math.max(22, Math.min(w, h) * 0.053);
+    ctx.strokeStyle = charge > 0 ? "#ffcd76" : "#f56548";
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 4; i++) {
+      ctx.beginPath();
+      ctx.arc(u, v, r, (i * PI) / 2 + 0.24, (i * PI) / 2 + 1.32);
+      ctx.stroke();
+    }
+    $("cross").style.left = "50%";
+    $("cross").style.top = "50%";
+    if (Date.now() - lastIncoming < 165) {
+      ctx.beginPath();
+      ctx.moveTo(u, v);
+      ctx.lineTo(w * 0.44, h * 0.86);
+      ctx.stroke();
+    }
+  } else if (phase === "dock") {
     const [u, v] = sim.project(0, 0, -s.dist);
     $("cross").style.left = u + "px";
     $("cross").style.top = v + "px";
   } else if (phase === "battle") {
     $("cross").style.left = "50%";
     $("cross").style.top = "50%";
-  }
-  if (phase === "warp") {
-    const a = clamp(Math.sin((PI * s.t) / 1.94));
-    ctx.fillStyle = "rgba(6,23,53," + a * 0.75 + ")";
-    ctx.fillRect(0, 0, w, h);
-    ctx.lineWidth = 1.6;
-    for (let i = 0; i < 320; i++) {
-      let c = Math.sin(i * 81.6),
-        b = Math.cos(i * 81.6),
-        v = ((s.t * 1.48 + i * 0.137) % 1) ** 2 * h;
-      ctx.strokeStyle = "rgba(155,215,255," + a * 0.87 + ")";
-      ctx.beginPath();
-      ctx.moveTo(x + c * v, y + b * v);
-      ctx.lineTo(x + c * v * (1 + a), y + b * v * (1 + a));
-      ctx.stroke();
-    }
-    const m = ctx.createRadialGradient(x, y, 0, x, y, w * 0.55);
-    m.addColorStop(0, "rgba(255,255,255," + a ** 4 + ")");
-    m.addColorStop(1, "#4596ff00");
-    ctx.fillStyle = m;
-    ctx.fillRect(0, 0, w, h);
   }
   if (phase === "battle") {
     ctx.strokeStyle = "#ff884e";
@@ -1662,7 +2009,31 @@ function frame(now) {
   if (phase === "pad" && !cam) return;
   simulate(dt * rate);
   Object.assign(s, { id: rocket, base, cam, name: rockets[rocket][7] });
-  if (phase !== "count" || cam) sim.frame(s);
+  if (phase === "warp" && s.t > s.travelTime * 0.5) {
+    const target = nextTarget === "interior" ? "iss" : nextTarget;
+    const world = customById(target);
+    const planet = planets.find((p) => p[0] === target);
+    const body =
+      world?.map ||
+      planet?.[2] ||
+      (target === "roadster"
+        ? "mars"
+        : ["citadel", "deep"].includes(target)
+          ? "saturn"
+          : "earth_daymap");
+    sim.frame({
+      ...s,
+      target,
+      world,
+      body,
+      lift: 0,
+      nose: 0,
+      bank: 0,
+      dx: 0,
+      dy: 0,
+      offset: new V(),
+    });
+  } else if (phase !== "count" || cam) sim.frame(s);
   effects(dt);
 }
 requestAnimationFrame(frame);
@@ -1695,12 +2066,158 @@ function renderShared() {
         : "Shared planets appear when connected.") +
       "</small>";
 }
+let ack = null,
+  lastIncoming = 0,
+  sendPending = false;
+const radar = createRadar({
+  s,
+  send: (m) => sync(m),
+  changeShip: (id) => {
+    rocket = id;
+    s.id = id;
+    s.name = rockets[id][7];
+    sync();
+    toast(s.name + " ready");
+  },
+  begin: beginDuel,
+  esc,
+  nameOf,
+  toast,
+  flight: (peer) => {
+    if (!dataById(peer.target) && !customById(peer.target)) {
+      toast("This world is private");
+      return;
+    }
+    s.follow = peer.tag;
+    s.followTarget = peer.target;
+    if (peer.target !== s.target) showMap(peer.target);
+    else {
+      s.offset.set(0, 0, 0);
+      s.velocity.set(0, 0, 0);
+      resetView();
+      toast("Flying in formation · AX-" + peer.tag.slice(0, 5).toUpperCase());
+    }
+  },
+});
+function beginDuel(arena, clock) {
+  if (phase !== "space" || arena.id === ack) return;
+  if (dialog.open) close();
+  setCam(false);
+  pause(false);
+  scaleTime(1);
+  s.duel = arena;
+  s.ax = arena.x;
+  s.ay = arena.y;
+  s.bx = arena.ox || 0;
+  s.by = arena.oy || 0;
+  s.beginAt = Date.now() + arena.started - clock;
+  s.rival = new V();
+  charge = 0;
+  shots = [];
+  s.follow = null;
+  phaseTo("duel");
+  ui(
+    "Duel",
+    "AX-" + arena.enemy.slice(0, 5).toUpperCase(),
+    "Get ready",
+    "Shields",
+    "Rival",
+  );
+  controls(
+    "",
+    "Fire center",
+    () => duelShot(),
+    "Crosshair",
+    "Forfeit",
+    () => {
+      quit = true;
+      pump();
+    },
+  );
+}
+function result(arena) {
+  if (!arena || arena.id !== s.duel?.id || phase !== "duel") return;
+  if (arena.incoming > s.duel.incoming || (arena.incoming && !s.duel.incoming))
+    lastIncoming = Date.now();
+  if (arena.shield < s.duel.shield) {
+    shock = 0.23;
+    beep(132, 0.23, 0.22, 31);
+  }
+  if (arena.remote < s.duel.remote) beep(800, 0.14, 0.12, 1370);
+  s.duel = arena;
+  if (arena.result !== "live") {
+    ack = arena.id;
+    orbit(s.target);
+    toast(
+      { win: "Victory", loss: "Defeat", draw: "Draw" }[arena.result] +
+        " · +" +
+        arena.gain +
+        " XP",
+    );
+  }
+}
+async function duelUpdate(cmd, aim = {}) {
+  if (phase !== "duel" || sendPending) return;
+  const m = s.duel;
+  sendPending = true;
+  const ok = await sync({
+    cmd,
+    match: m.id,
+    with: m.enemy,
+    x: s.ax,
+    y: s.ay,
+    ...aim,
+  });
+  sendPending = false;
+  if (!ok && cmd === "yield") {
+    orbit(s.target);
+    toast("Disconnected");
+  }
+}
+function duelShot(x = innerWidth * 0.5, y = innerHeight * 0.5) {
+  if (phase !== "duel" || charge > 0 || Date.now() < s.beginAt) return;
+  const [cx, cy] = sim.project(...s.rival.toArray());
+  const [px, py] = sim.project(
+    s.rival.x + s.duelScale,
+    s.rival.y + s.duelScale,
+    s.rival.z,
+  );
+  const aim = {
+    u: s.bx + (x - cx) / (px - cx),
+    v: s.by + (y - cy) / (py - cy),
+  };
+  shots.push({ x, y, time: 0 });
+  charge = 1.15;
+  sound("pulse");
+  queuedShot = aim;
+  pump();
+}
+let queuedShot = null,
+  quit = false;
+function pump() {
+  if (phase !== "duel") {
+    queuedShot = null;
+    quit = false;
+    return;
+  }
+  if (sendPending || document.hidden) return;
+  const cmd = quit ? "yield" : queuedShot ? "shoot" : "move";
+  duelUpdate(cmd, queuedShot || {});
+  queuedShot = null;
+}
+setInterval(pump, 360);
 const sync = network(
   () => {
-    if (phase === "pad" || document.hidden) return null;
-    const v = s.offset;
+    if (phase === "pad") return null;
+    const v =
+      phase === "space" && (s.world || planets.some((p) => p[0] === s.target))
+        ? s.relative
+        : s.offset;
     return {
       ship: rocket,
+      available: phase === "space",
+      inDuel: phase === "duel",
+      ack,
       target: phase === "space" ? s.target : phase,
       x: Math.round((v.x + s.bank) * 10),
       y: Math.round((v.y + s.lift) * 10),
@@ -1708,7 +2225,18 @@ const sync = network(
     };
   },
   (data, target, writing) => {
+    if (data.tick) {
+      if (!data.arena && phase === "duel") {
+        orbit(s.target);
+        toast("Duel expired");
+      } else result(data.arena);
+      return;
+    }
+    if (data.arena && phase === "duel") result(data.arena);
+    if (data.arena && data.arena.result !== "live") ack = data.arena.id;
     connected = true;
+    radar.update(data);
+    s.pilotTag = data.tag;
     $("population").classList.remove("lost");
     updateText("online", data.online.toLocaleString("en-US"));
     updateText("played", data.played.toLocaleString("en-US"));
@@ -1732,6 +2260,7 @@ const sync = network(
   },
   () => {
     connected = false;
+    radar.offline();
     $("population").classList.add("lost");
     updateText("online", "–");
     updateText("played", "–");
@@ -1740,3 +2269,157 @@ const sync = network(
   },
 );
 sync();
+
+const params = new URLSearchParams(location.search);
+const challenge = clamp(parseInt(params.get("beat"), 10) || 0, 0, 6000);
+const requestedSeed = Number(params.get("day"));
+const missionSeed =
+  Number.isInteger(requestedSeed) && Math.abs(requestedSeed - daily()) < 367
+    ? requestedSeed
+    : daily();
+const bestKey = "run" + missionSeed;
+const missionArt =
+  '<div class="missionArt"><small>Saturn orbit &nbsp; / &nbsp; 60 seconds</small><h3>Helix Run</h3></div>';
+$("runPause").onclick = () => {
+  pause(!paused);
+  $("runPause").innerHTML = ic(paused ? "Play" : "Pause");
+};
+function brief() {
+  if (!["pad", "space"].includes(phase)) return;
+  radar.hide();
+  const best = safeRead(bestKey, 0);
+  modal(
+    "Daily mission",
+    missionArt +
+      "<p>Guide a courier through the convoy. Cross at least <b>6 of 10 gates</b> and survive until extraction.</p>" +
+      '<div class="key">Reach the cyan diamond <kbd>Tap / Drag / WASD</kbd></div><div class="key">Intercept drones <kbd>Tap / Space</kbd></div><div class="key">Dodge incoming pulses <kbd>Move</kbd></div>' +
+      '<div class="missionBest">' +
+      (challenge ? "Beat " + challenge + " pts · " : "") +
+      "Personal best &nbsp; " +
+      best +
+      " pts</div>" +
+      '<button id="beginRun" class="primary">' +
+      ic("Navigation") +
+      "Start run</button>",
+  );
+  $("beginRun").onclick = startRun;
+}
+$("run").onclick = brief;
+function startRun() {
+  close();
+  if (!ensure()) return;
+  init();
+  pause(false);
+  scaleTime(1);
+  if (phase === "pad") {
+    elapsed = 0;
+    weapon = !!progress.linked;
+    s.base = base;
+    s.id = rocket;
+    s.lat = (sites[base][4] * PI) / 180;
+    s.lon = (sites[base][3] * PI) / 180;
+  }
+  setCam(false);
+  s.run = sortie(missionSeed);
+  s.target = "run";
+  s.body = "saturn";
+  s.world = null;
+  s.lift = 0;
+  s.offset.set(0, 0, 0);
+  s.nose = s.bank = 0;
+  charge = 0;
+  shots = [];
+  $("runPause").innerHTML = ic("Pause");
+  phaseTo("run");
+  ui("Helix Run", "0 pts", "", "Shield", "Gates");
+  controls(
+    "",
+    "Fire pulse",
+    () => fire(),
+    "Crosshair",
+    "Exit run",
+    () => {
+      pause(false);
+      orbit("deep");
+    },
+  );
+  sound("pass");
+}
+function debrief(ending) {
+  const r = s.run,
+    prev = safeRead(bestKey, 0),
+    won = ending === "Extraction complete";
+  const best = Math.max(prev, r.score);
+  save(bestKey, best);
+  phaseTo("victory");
+  ui("Helix Run", ending, r.score + " points", "Shield", "Drones");
+  score = r.kills;
+  health = r.hp;
+  controls("", "Fly again", startRun, "RotateCcw", "Deep Space", () =>
+    orbit("deep"),
+  );
+  const url =
+    location.origin +
+    location.pathname +
+    "?run=helix&day=" +
+    missionSeed +
+    "&beat=" +
+    r.score;
+  const msg =
+    "I scored " +
+    r.score +
+    " in Helix Run. " +
+    r.passes +
+    "/10 gates, " +
+    r.kills +
+    " drones. Same course, 60 seconds. Can you beat me?";
+  modal(
+    ending,
+    missionArt +
+      '<div class="total">' +
+      r.score +
+      " <small>points</small></div>" +
+      '<div class="missionBest">' +
+      (challenge
+        ? r.score > challenge
+          ? "Challenge beaten · "
+          : "Target " + challenge + " · "
+        : "") +
+      (r.score > prev ? "New best" : "Best " + best) +
+      " · " +
+      r.passes +
+      " gates · " +
+      r.kills +
+      " drones</div>" +
+      '<div class="shareStrip"><button id="copyRun" class="glass">Copy challenge</button><a target="_blank" rel="noopener noreferrer" href="https://twitter.com/intent/tweet?text=' +
+      encodeURIComponent(msg) +
+      "&url=" +
+      encodeURIComponent(url) +
+      '">Share on X</a></div>' +
+      '<button class="primary" id="replay">' +
+      ic("RotateCcw") +
+      'Try again</button><button class="option" id="goDeep">Fly to Deep Space ' +
+      ic("FastForward") +
+      "</button>",
+  );
+  $("copyRun").onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(msg + " " + url);
+      updateText("copyRun", "Copied!");
+    } catch {
+      const input = document.createElement("input");
+      input.value = url;
+      $("copyRun").replaceWith(input);
+      input.select();
+    }
+  };
+  $("replay").onclick = startRun;
+  $("goDeep").onclick = () => {
+    close();
+    orbit("deep");
+  };
+  if (won) sound("ring");
+}
+if (params.get("run") === "helix") brief();
+const join = new URLSearchParams(location.search).get("join");
+if (join && dataById(join)) showMap(join);

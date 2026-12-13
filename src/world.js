@@ -1,3 +1,7 @@
+import { runWorld } from "./run.js";
+import { citadel, fleet, wreckage } from "./fleet.js";
+import { roadster } from "./roadster.js";
+import { horizon, skyShader } from "./horizon.js";
 import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import {
@@ -23,9 +27,7 @@ import {
   red,
   launchModel,
   capsule,
-  roadster,
   satellite,
-  citadel,
   enemy,
 } from "./models.js";
 import { cockpit, station } from "./interiors.js";
@@ -229,37 +231,6 @@ function ground(scene) {
   let g = group(scene),
     tower = group(g, 3.16, 0, 0),
     light = glow(0xffcc88);
-  const land = new T.ShaderMaterial({
-    uniforms: {
-      cape: { value: texture("cape") },
-      cloud: { value: texture("earth_clouds", false) },
-      coast: { value: 1 },
-      high: { value: 0 },
-      mist: { value: 0 },
-    },
-    vertexShader,
-    fragmentShader: `
-  varying vec2 coord;varying vec3 v;uniform sampler2D cape,cloud;uniform float coast,high,mist;
-  void main(){
-   vec2 point=coord-vec2(.5);vec2 uv=point*vec2(4.4,2.77)+vec2(.66,.62);
-   float grey=texture2D(cloud,fract(coord*6.)).r;
-   float n=texture2D(cloud,fract(coord*36.)).r;
-   float a=length(v);
-   float edge=smoothstep(.0,.13,min(min(uv.x,uv.y),min(1.-uv.x,1.-uv.y)));
-   vec3 ocean=vec3(.012,.036,.076)+grey*vec3(.051,.042,.062);
-   vec3 base=texture2D(cape,clamp(uv,vec2(.0),vec2(1.))).rgb;
-   vec3 steppe=mix(vec3(.085,.056,.04),vec3(.24,.16,.11),n*.9+grey*.65);
-   vec3 ground=mix(steppe,mix(ocean,base*vec3(.75,.59,.56),edge),coast);
-   vec3 fog=mix(vec3(.79,.48,.36),vec3(.16,.29,.57),high);
-   float d=max(.0,a-mist)*.0035;
-   vec3 color=mix(ground,fog,1.-exp(-d*d-.28*high));
-   gl_FragColor=vec4(color,1.);
-   #include <colorspace_fragment>
-  }`,
-  });
-  const terrain = new T.Mesh(new T.PlaneGeometry(3400, 3400), land);
-  terrain.position.y = -9.45;
-  terrain.rotation.x = -PI / 2;
   const asphalt = new T.MeshStandardMaterial({
     map: bitmap(512, 512, (c) => {
       c.fillStyle = "#484a51";
@@ -361,17 +332,16 @@ function ground(scene) {
       rod(g, alloy, [x, 8.44, z], [-x, 8.44, z], 0.013);
     }
   batch(g);
-  g.add(terrain);
+
   for (let i = 0; i < 12; i++)
     sprite(g, 0xffaf5c, 3.4, -7.38 + i * 1.18, 1.28, 1.8);
-  return { g, land };
+  return { g };
 }
 function skybox(scene) {
-  const uniforms = {
-    dawn: { value: texture("dawn") },
-    alt: { value: 0 },
-    stars: { value: texture("stars_milky_way") },
-  };
+  const { uniforms, update } = horizon(texture, (key) => {
+    textures[key]?.dispose();
+    delete textures[key];
+  });
   let sky = new T.Mesh(
     new T.SphereGeometry(5100, 64, 48),
     new T.ShaderMaterial({
@@ -379,21 +349,7 @@ function skybox(scene) {
       depthWrite: false,
       uniforms,
       vertexShader,
-      fragmentShader: `
- uniform float alt;uniform sampler2D stars,dawn;varying vec3 v;varying vec2 coord;
- void main(){
- vec3 r=normalize(-v);float h=max(0.,r.y);
- vec3 color=mix(vec3(.98,.389,.166),vec3(.12,.287,.625),smoothstep(.0,.32,h));
- color=mix(color,vec3(.013,.066,.243),smoothstep(.18,.91,h));
- float sun=max(0.,dot(r,normalize(vec3(.81,.125,-.61))));
- color+=vec3(1.,.71,.26)*(pow(sun,60.)+1.4*pow(sun,680.)+20.*pow(sun,9600.));
- vec3 dawnLight=texture2D(dawn,vec2(fract(coord.x-.217),.5+abs(coord.y-.5))).rgb;
- color=mix(dawnLight*vec3(1.,.75,.67),color,.21);
- color*=mix(vec3(1.05,1.,1.),vec3(.39,.66,1.),smoothstep(.0,.32,h));
- vec3 space=texture2D(stars,coord).rgb*vec3(.54,.65,1.)+vec3(.00042,.001,.005);
- gl_FragColor=vec4(mix(color,space,smoothstep(.05,.87,alt+h*.34)),1.);
- #include <colorspace_fragment>
- }`,
+      fragmentShader: skyShader,
     }),
   );
   scene.add(sky);
@@ -418,9 +374,20 @@ function skybox(scene) {
     }),
   );
   scene.add(stars);
-  return (a) => {
-    uniforms.alt.value = a;
-    stars.material.opacity = clamp(a) * 0.95;
+  const clip = [new T.Plane(new V(0, 1, 0), 0)];
+  return (s, launch, near) => {
+    update(s, launch, near);
+    stars.visible = !near || uniforms.altitude.value > 14;
+    stars.material.opacity =
+      (near ? ease((uniforms.altitude.value - 14) / 41) : 1) *
+      (1 - uniforms.jump.value) *
+      0.93;
+    // Keep point stars above the Earth limb.
+    stars.material.clippingPlanes = clip;
+    const h = uniforms.altitude.value;
+    clip[0].constant = near
+      ? (3300 * Math.sqrt(h * (2 * 6371 + h))) / (6371 + h)
+      : 4000;
   };
 }
 function jet(scene) {
@@ -489,6 +456,7 @@ export function engine(canvas) {
     powerPreference: "high-performance",
   });
   renderer.autoClear = false;
+  renderer.localClippingEnabled = true;
   const scene = new T.Scene(),
     indoors = new T.Scene(),
     camera = new T.PerspectiveCamera(54, 1, 0.04, 6600),
@@ -503,13 +471,7 @@ export function engine(canvas) {
     quality = q;
     const a = innerWidth / innerHeight;
     camera.aspect = a;
-    renderer.setPixelRatio(
-      Math.min(
-        devicePixelRatio,
-        q,
-        Math.sqrt(3300000 / (innerWidth * innerHeight)),
-      ),
-    );
+    renderer.setPixelRatio(q);
     renderer.setSize(innerWidth, innerHeight, false);
     camera.updateProjectionMatrix();
   }
@@ -527,12 +489,14 @@ export function engine(canvas) {
   ships.forEach((m) => scene.add(m));
   rockets.forEach((m) => scene.add(m.g));
   const iss = group(scene),
-    car = roadster(),
+    car = roadster(texture("dawn")),
     relay = satellite(true),
-    gate = citadel(),
+    gate = citadel(sprite),
     chain = group(scene);
   scene.add(car, relay, gate);
-  const sat = satellite();
+  const sat = satellite(),
+    traffic = fleet(scene, gate, sat, sprite),
+    debris = wreckage(scene, sprite);
   for (let i = -6; i <= 6; i++) {
     let s = sat.clone();
     chain.add(s);
@@ -550,7 +514,55 @@ export function engine(canvas) {
     cloudbank = group(scene);
   for (let i = 0; i < 112; i++)
     vapor.push(sprite(cloudbank, 0xffd9be, 0, 0, 0, 8, 7, true));
-  const companions = [];
+  const companions = [],
+    rivals = ships.map((item) => {
+      const r = item.clone();
+      scene.add(r);
+      return r;
+    });
+  let hullPoints;
+  // Voxelise the loaded station in model space once. Only occupied cells
+  // near the travelling capsule are tested during a free approach.
+  const key = (x, y, z) => x + 512 * y + 262144 * z;
+  const cells = new Set();
+  function hullContact(ship) {
+    if (!issLoaded) return false;
+    const c = ship.position.clone();
+    c.z -= 0.71;
+    iss.worldToLocal(c);
+    if (c.z > 27 || c.z < -50) return false;
+    if (!hullPoints) {
+      iss.updateWorldMatrix(true, true);
+      const inv = iss.matrixWorld.clone().invert();
+      const p = new V();
+      iss.traverse((o) => {
+        if (!o.isMesh) return;
+        const trs = inv.clone().multiply(o.matrixWorld);
+        const vertices = o.geometry.attributes.position;
+        for (let i = 0; i < vertices.count; i++) {
+          p.fromBufferAttribute(vertices, i).applyMatrix4(trs);
+          cells.add(key(Math.round(p.x), Math.round(p.y), Math.round(p.z)));
+        }
+      });
+      hullPoints = true;
+    }
+    for (let i = -3; i <= 3; i++)
+      for (let j = -3; j <= 3; j++)
+        for (let k = -4; k <= 4; k++) {
+          if (i * i + j * j + 0.56 * k * k > 9) continue;
+          if (
+            cells.has(
+              key(
+                Math.round(c.x) + i,
+                Math.round(c.y) + j,
+                Math.round(c.z) + k,
+              ),
+            )
+          )
+            return true;
+        }
+    return false;
+  }
   const guide = ring(scene, glow(0x69f3eb), 0, 0, 0, 0.4, 0.024);
   const objects = { iss, roadster: car, relay, starlink: chain, citadel: gate };
   let requested = false,
@@ -581,6 +593,7 @@ export function engine(canvas) {
   const wake = group(scene);
   const tail = sprite(wake, 0x68b4ff, 0, 0, 0, 1.4);
   const flare = sprite(wake, 0x96edff, 0, 0, 0, 0.62);
+  let course;
   let lastHud = -1,
     identity;
   function frame(s) {
@@ -613,25 +626,24 @@ export function engine(canvas) {
       ships[i].visible = false;
       rockets[i].g.visible = false;
     }
-    setSky(k);
+
     planet.uniforms.time.value = age;
-    planet.globe.visible = !launch || a >= 8.4;
+
     let code = [body, world?.tint, world?.air, world?.rings].join("/");
     if (identity !== code) {
       planet.set(body, world);
       identity = code;
     }
-    const near = body === "earth_daymap" && !world;
+    const near = launch || (body === "earth_daymap" && !world);
     const radius = near ? 1300 : 390 * (world?.radius || 1);
     planet.globe.scale.setScalar(radius);
-    if (near) {
-      planet.globe.position.set(
-        -65,
-        -radius - (launch ? mix(5, 86, k) : 86 + s.lift * 41),
-        -330,
-      );
-      planet.sphere.rotation.set(0.12 + s.lat, s.lon, 0.2, "ZXY");
-    } else {
+    setSky(s, launch, near);
+    const warp = p === "warp",
+      through = warp
+        ? ease(Math.min(s.t / s.travelTime, 1 - s.t / s.travelTime) * 4.5)
+        : 0;
+    planet.globe.visible = !near && !launch && through < 0.7;
+    if (!near) {
       planet.globe.position.set(
         0,
         -radius * 0.37,
@@ -649,14 +661,12 @@ export function engine(canvas) {
         -depth,
       );
     }
-    const low = launch && a < 8.4,
+    const alt = launch && p === "ascent" ? s.height || 0 : 0;
+    const low = launch && alt < 2,
       ground = groundScene.g;
-    groundScene.land.uniforms.coast.value = [0, 1, 3].includes(s.base) ? 1 : 0;
-    groundScene.land.uniforms.high.value = ease((a - 2) / 6.7);
-    groundScene.land.uniforms.mist.value = a * a * 0.9;
     ground.visible = low;
-    ground.position.y = -a * a * 1.45;
-    cloudbank.visible = launch && a < 14;
+    ground.position.y = -alt * 200;
+    cloudbank.visible = launch && alt < 1.6;
     if (cloudbank.visible)
       vapor.forEach((v, i) => {
         const seed = (i * 783.463) % 1,
@@ -667,7 +677,7 @@ export function engine(canvas) {
           const f = (a * 0.41 + seed) % 1;
           v.position.set(
             (i % 2 ? 1 : -1) * (0.3 + (4 + j * 10) * f),
-            -7 - a * a * 1.45 + f * (2 + b * 4),
+            -7 - alt * 200 + f * (2 + b * 4),
             b * 6 - 3,
           );
           v.material.rotation = b * TAU + age * (j - 0.5) * 0.24;
@@ -677,7 +687,7 @@ export function engine(canvas) {
         } else {
           v.position.set(
             (j - 0.5) * 165,
-            (i < 83 ? b * 4 - 12 : 100 + b * 23) - a * a * 1.45,
+            (i < 83 ? b * 4 - 12 : 100 + b * 23) - alt * 200,
             seed * -108 - 21,
           );
           v.scale.set(10 + b * 37, 2 + seed * 6, 1);
@@ -744,7 +754,7 @@ export function engine(canvas) {
       if (realCam) {
         camera.position.set(0, 5.32 * (1 - sep), 0);
         camera.rotation.set(
-          0.045 + k * 0.046 + pitch + s.nose * 0.17,
+          -0.083 - k * 0.218 + pitch + s.nose * 0.17,
           yaw - 0.04 - s.bank * 0.15,
           angle * 0.12,
           "YXZ",
@@ -754,7 +764,7 @@ export function engine(canvas) {
           (23 - sep * 10 - release * 5) * zoom * (1 + (narrow - 1) * 0.52);
         const theta = yaw + 0.15 + ease(a / 12) * 0.84 - release * 0.53;
         const el = clamp(
-          pitch - 0.117 + 0.83 * ease(a / 8) - 0.53 * k,
+          pitch - 0.09 + 0.65 * ease(a / 6.7) - 0.21 * k,
           -1.37,
           1.37,
         );
@@ -792,7 +802,7 @@ export function engine(canvas) {
         camera.rotation.set(pitch, yaw + zig * 0.25, -zig * 0.18, "YXZ");
       } else {
         const elevation = clamp(
-          pitch + (dock ? 0.18 : near ? 0.21 : 0.07),
+          pitch + (dock ? 0.18 : near ? (isPlanet ? 0.345 : 0.185) : 0.07),
           -1.42,
           1.42,
         );
@@ -829,19 +839,49 @@ export function engine(canvas) {
         }
       }
     }
-    wake.visible = ship.visible && p === "space" && s.nose > 0.03;
+    if (warp) {
+      const defaultPos = camera.position.clone(),
+        defaultRot = camera.quaternion.clone();
+      const modelPos = ship.position.clone(),
+        modelRot = ship.quaternion.clone();
+      const f = s.t / s.travelTime;
+      const surge = ease(f * 4);
+      ship.position.set(
+        -1.1 * (1 - surge),
+        -1.25 - 0.36 * through,
+        -1.4 * through,
+      );
+      ship.rotation.set(
+        -1.57 - 0.14 * through,
+        0.18 * (1 - through),
+        0.33 * Math.sin(f * 7),
+        "YXZ",
+      );
+      camera.fov += (cam ? 12 : 19) * through;
+      if (!cam) {
+        camera.position.set(2.6 * (1 - surge), 1.25 + through, 6 + through);
+        camera.lookAt(0, 0, -8);
+      } else camera.rotation.set(s.pitch, s.yaw, 0, "YXZ");
+      camera.rotateZ(Math.sin(f * 6) * 0.11 * through);
+      const blend = ease(Math.max(0, 1 - through));
+      camera.position.lerp(defaultPos, blend);
+      camera.quaternion.slerp(defaultRot, blend);
+      ship.position.lerp(modelPos, blend);
+      ship.quaternion.slerp(modelRot, blend);
+    }
+    wake.visible = ship.visible && (warp || (p === "space" && s.nose > 0.03));
     if (wake.visible) {
       wake.position
         .copy(ship.position)
         .add(new V(0, -1.43, 0).applyQuaternion(ship.quaternion));
-      const f = s.nose * (1 + Math.random() * 0.42);
+      const f = (warp ? 1.38 * through : s.nose) * (1 + Math.random() * 0.42);
       tail.scale.setScalar(f * 3.1);
       flare.scale.setScalar(f * 1.25);
     }
     Object.values(objects).forEach((m) => (m.visible = false));
     guide.visible = false;
     const m = objects[target];
-    if (!launch && !inside && m) {
+    if (!launch && !inside && through < 0.91 && m) {
       m.visible = true;
       const approach = p === "dock" || p === "docked",
         d = approach ? dist : 16 * narrow;
@@ -858,13 +898,25 @@ export function engine(canvas) {
           // NASA VTAD coordinates of the forward mating adapter on Harmony, in metres.
           const tip = new V(0, -0.67326, 21.00535).multiplyScalar(0.345);
           m.position.set(dx, dy, -d - (id === 2 ? 0.37 : 0)).sub(tip);
-        } else m.position.set(1, -3.36, -d - 14);
+        } else
+          m.position
+            .set(-1.22 / narrow, -1.16, -24 * narrow)
+            .sub(
+              new V(0, -0.67326, 21.00535)
+                .multiplyScalar(0.255)
+                .applyQuaternion(m.quaternion),
+            );
         guide.visible = approach && p !== "docked";
         guide.position.set(dx, dy, -d + 0.059);
       }
       if (m === car) {
-        m.rotation.set(0.23, age * 0.26, 0.16);
-        m.position.set(0.66, 0.65, -5.7 * narrow);
+        m.rotation.set(
+          0.14 + 0.1 * Math.sin(t * 0.28),
+          -0.66 + 0.35 * Math.sin(t * 0.16),
+          -0.12,
+          "YXZ",
+        );
+        m.position.set(0.66 / narrow, 0.56, -4.63 * Math.pow(narrow, 1.64));
       }
       if (m === chain) {
         m.position.set(0.1, 0.6, -6.8 * narrow);
@@ -878,14 +930,59 @@ export function engine(canvas) {
       }
       if (m === gate) {
         m.scale.setScalar(2.16);
-        m.position.set(0, 2, -40);
-        m.rotation.set(0.2, -0.33, age * 0.087);
+        m.position.set(0, 1, -41 * narrow);
+        m.rotation.set(0.39, age * 0.043, -0.27);
       }
-      if (p === "space") m.position.sub(local);
+      if (p === "space" || p === "crash") m.position.sub(local);
+      if (p === "space")
+        s.objectRange = m.position.distanceTo(ship.position) * 3.5;
     }
+    traffic(warp && through < 0.91 ? { ...s, phase: "space" } : s, narrow);
+    for (const belt of gate.children)
+      if (belt.userData.spin) belt.rotation.y = age * belt.userData.spin;
+    debris(s, ship, camera);
+    if (p === "space" && m === iss) {
+      s.range = Math.max(0, 24 * narrow + local.z - 1.6) / 0.255;
+      s.collision = hullContact(ship);
+    }
+    rivals.forEach((r) => (r.visible = false));
+    if (p === "duel") {
+      if (m) m.visible = false;
+      camera.position.set(0, 0, 7);
+      camera.rotation.set(0, 0, 0);
+      camera.fov = 52;
+      const opp = rivals[s.duel.ship];
+      opp.visible = true;
+      opp.scale.setScalar(1.13);
+      opp.rotation.set(PI / 2, -s.bx * 0.38, s.by * 0.32, "YXZ");
+      ship.position.set((s.ax * 1.17) / narrow, -1.69 + s.ay * 0.47, -0.5);
+      ship.scale.setScalar(0.76);
+      ship.rotation.set(
+        -PI / 2 + s.ay * 0.16,
+        s.ax * 0.28,
+        -s.ax * 0.42,
+        "YXZ",
+      );
+      s.duelScale = Math.min(aspect, 1) * 3.2;
+      s.rival.set(
+        (s.bx - s.ax) * s.duelScale,
+        (s.by - s.ay) * s.duelScale,
+        -11.5,
+      );
+      opp.position.copy(s.rival);
+      sun.position.set(6, 4, 6);
+    }
+    if (target === "deep") {
+      planet.globe.position.set(346 / narrow, 36, -1650);
+    }
+    if (target === "roadster") planet.globe.position.set(370, -265, -1180);
     companions.forEach((p) => (p.g.visible = false));
     if (p === "space")
-      for (let [i, peer] of (s.peers || []).slice(0, 6).entries()) {
+      for (let [i, peer] of (s.peers || [])
+        .slice()
+        .sort((a, b) => Number(b.tag === s.follow) - Number(a.tag === s.follow))
+        .slice(0, 6)
+        .entries()) {
         let item = companions[i];
         if (!item || item.ship !== peer.ship) {
           if (item) scene.remove(item.g);
@@ -896,11 +993,24 @@ export function engine(canvas) {
         }
         const b = item.g;
         b.visible = true;
+        const here = isPlanet && target !== "deep" ? s.relative : s.offset;
         const to = new V(
-          (i % 2 ? 1 : -1) * (3.66 + i * 0.67) + peer.x * 0.065,
-          1.47 + peer.y * 0.052 + Math.sin(age * 0.4 + i) * 0.22,
-          -7 - i * 2.1 + peer.z * 0.048,
+          ((peer.tag > s.pilotTag ? 1 : -1) * (3.66 + i * 0.67) +
+            (peer.x * 0.1 - here.x) * 0.47) /
+            narrow,
+          1.47 +
+            (peer.y * 0.1 - here.y) * 0.45 +
+            Math.sin(age * 0.4 + i) * 0.22,
+          -7 - i * 2.1 + (peer.z * 0.1 - here.z) * 0.42,
         );
+        if (peer.tag === s.follow) {
+          to.set(
+            1.7 / narrow + (peer.x * 0.1 - here.x) * 0.085,
+            0.55 + (peer.y * 0.1 - here.y) * 0.093,
+            -3.3 + (peer.z * 0.1 - here.z) * 0.053,
+          );
+          b.scale.setScalar(0.94);
+        } else b.scale.setScalar(0.52);
         b.position.lerp(to, item.tag === peer.tag ? 0.053 : 1);
         item.tag = peer.tag;
         b.rotation.set(
@@ -926,7 +1036,8 @@ export function engine(canvas) {
     rim.intensity = inside ? 0 : 1.74;
     ambient.intensity = inside ? 0.28 : launch ? 0.9 : 1.22;
     sun.position.set(6, 5 * mix(0.24, 1, k), mix(-0.6, 3, k));
-    sun.color.set(launch ? 0xffbe83 : 0xffeed9);
+    sun.color.set(warp ? 0x7ad4ff : launch ? 0xffbe83 : 0xffeed9);
+    if (warp) rim.intensity += through * 6;
     camera.near = realCam ? 0.04 : low ? 0.46 : 0.12;
     camera.updateProjectionMatrix();
     if (inside) {
@@ -938,6 +1049,13 @@ export function engine(canvas) {
       camera.rotation.set(pitch, yaw, 0, "YXZ");
     }
     if (lab) lab.visible = inside;
+    if (p === "run" && !course) course = runWorld(scene, traffic.cargo, sprite);
+    if (p === "run") {
+      ship.visible = false;
+      wake.visible = false;
+    } else planet.globe.rotation.z = 0;
+    course?.(s, camera, planet, sun, gate);
+    camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
     renderer.clear();
     renderer.render(scene, camera);
@@ -972,7 +1090,19 @@ export function engine(canvas) {
       v.z > 1 || v.z < -1,
     ];
   };
+  const picker = new T.Raycaster();
+  function pick(x, y) {
+    picker.setFromCamera(
+      new T.Vector2((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2),
+      camera,
+    );
+    for (const obj of [gate, traffic.train]) {
+      if (obj.visible && picker.intersectObject(obj, true).length)
+        return obj === gate ? "citadel" : "starlink";
+    }
+  }
   return {
+    pick,
     frame,
     resize,
     loadISS,
