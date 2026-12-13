@@ -82,6 +82,56 @@ void AApogeePilot::Review(float Dt){
     // One uninterrupted flight with normal thrust, clearance and contact
     // handling. Capture only in a local development run at 30 fixed fps.
     // Reproducible, controller-driven camera passes for a development build.
+    static const bool SyncReview=FParse::Param(FCommandLine::Get(),TEXT("NightSync"));
+    if(SyncReview&&Seat>=0){
+        if(bDirector&&Active>1&&!ReviewStep){Handle(128);ReviewStep=1;}
+        if(Frame.chase.active&&ReviewStep<2){
+            ServerAction(apo::Guide,0);
+            UE_LOG(LogTemp,Display,TEXT("NightSync pilot=%d roster=%d"),Seat,Active);
+            ReviewStep=2;
+        }
+        if(ReviewStep==2&&Frame.chase.scan>6&&Frame.chase.along>410){
+            UE_LOG(LogTemp,Display,TEXT("NightSync signal seat=%d link=%.2f"),Seat,Frame.chase.link);
+            ReviewStep=3;
+        }
+        return;
+    }
+    static const bool NightReview=FParse::Param(FCommandLine::Get(),TEXT("NightReview"));
+    if(NightReview&&GetNetMode()==NM_Standalone&&Seat>=0){
+        auto* Stage=GetWorld()->GetAuthGameMode<AApogeeMode>();
+        if(!Stage||FScreenshotRequest::IsScreenshotRequested())return;
+        const int F=ReviewStep++;
+        auto Grab=[](FString Name){
+            const FString Dir=FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()/TEXT("Review"));
+            IFileManager::Get().MakeDirectory(*Dir,true);
+            FScreenshotRequest::RequestScreenshot(Dir/Name,false,false,false);
+        };
+        if(F==62)Grab(TEXT("NightHome.png"));
+        if(F==66)Handle(128);
+        if(F==70){
+            Stage->Sim.ships[Seat].guide=0;
+            for(int Count:{1,4}){
+                auto Trial=Stage->Sim;
+                for(int i=0;i<Count;i++){
+                    Trial.ships[i].live=true;
+                    Trial.spawn(i,Stage->Scene,true);
+                    Trial.ships[i].guide=0;
+                }
+                for(int j=0;j<120*84&&!Trial.chase.outcome;j++)Trial.step(Stage->Scene);
+                UE_LOG(LogTemp,Display,TEXT("NightRun seats=%d outcome=%d progress=%.1f leg=%d impacts=%d,%d,%d,%d"),Count,Trial.chase.outcome,Trial.chase.along,Trial.chase.leg,Trial.ships[0].crashes,Trial.ships[1].crashes,Trial.ships[2].crashes,Trial.ships[3].crashes);
+            }
+        }
+        if(F==155)Grab(TEXT("NightPursuit.png"));
+        if(F==182)bClean=true;
+        if(F==244)Grab(TEXT("NightCanal.png"));
+        if(F==285){
+            Stage->Sim.chase.along=828;
+            Stage->Sim.chase.place(Stage->Sim.ships[Seat],Seat);
+        }
+        if(F==330)Grab(TEXT("NightDrop.png"));
+        if(F>356)FPlatformMisc::RequestExit(false);
+        return;
+    }
     static const bool HarborReview=FParse::Param(FCommandLine::Get(),TEXT("HarborReview"));
     if(HarborReview&&GetNetMode()==NM_Standalone&&Seat>=0){
         auto* Stage=GetWorld()->GetAuthGameMode<AApogeeMode>();
@@ -184,6 +234,28 @@ void AApogeePilot::Review(float Dt){
         }
         if(F==480)Grab(TEXT("HelixFlyby.png"));
         if(F>=490)FPlatformMisc::RequestExit(false);
+        return;
+    }
+    static const bool Garage=FParse::Param(FCommandLine::Get(),TEXT("GarageReview"));
+    if(Garage&&GetNetMode()==NM_Standalone&&Seat>=0){
+        auto* Stage=GetWorld()->GetAuthGameMode<AApogeeMode>();
+        if(!Stage||FScreenshotRequest::IsScreenshotRequested())return;
+        const int F=ReviewStep++;
+        auto Grab=[](const TCHAR* Name){
+            const FString Dir=FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()/TEXT("Review"));
+            IFileManager::Get().MakeDirectory(*Dir,true);
+            FScreenshotRequest::RequestScreenshot(Dir/Name,false,false,false);
+        };
+        if(F==0){Menu(0);bClean=true;Selection=0;Stage->Enter(apo::Dust,false);}
+        if(F==83)Grab(TEXT("Workshop.png"));
+        if(F==87){bGarageView=true;LookYaw=136;LookPitch=-11;bSnap=true;}
+        if(F==118)Grab(TEXT("WorkshopBike.png"));
+        if(F==122){bGarageView=false;LookYaw=0;LookPitch=0;bSnap=true;bCockpit=true;}
+        if(F==149)Grab(TEXT("WorkshopCockpit.png"));
+        if(F==151)bCockpit=false;
+        if(F>=152&&F<310)Stage->Sim.keys[Seat]={0,0,0,.81f};
+        if(F==237)Grab(TEXT("WorkshopRun.png"));
+        if(F>265)FPlatformMisc::RequestExit(false);
         return;
     }
     static const bool Dailies=FParse::Param(FCommandLine::Get(),TEXT("Dailies"));

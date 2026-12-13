@@ -33,9 +33,9 @@ export function explore(scene, terrain, options, hooks) {
     2166136261,
   );
   const spawn = new V(
-    (pid % 15) - 7,
+    bike ? ((pid % 3) - 1) * 1.76 : (pid % 15) - 7,
     bike ? 3.5 : sub ? 13 : 18,
-    (pid >>> 5) % 14,
+    bike ? ((pid >>> 5) % 2) * 3.2 : (pid >>> 5) % 14,
   );
   const pos = spawn.clone(),
     next = new V(),
@@ -401,7 +401,7 @@ export function explore(scene, terrain, options, hooks) {
     recent -= dt;
     const eye = p.walker || pos;
     terrain.update(eye, time);
-    ports.update(eye, time);
+    ports.update(eye, time, p, dt);
     if (state === "wreck") {
       if (clock >= 1.55) recover();
     } else if (state === "depart" || state === "landing") {
@@ -480,6 +480,18 @@ export function explore(scene, terrain, options, hooks) {
   }
   return {
     step,
+    portrait: ports.portrait,
+    crew(index) {
+      if (
+        !bike ||
+        state !== "free" ||
+        pos.length() > 82 ||
+        Math.abs(p.speed) > 2
+      )
+        return false;
+      p.crewView = index;
+      return true;
+    },
     resumeAt(ship) {
       // A completed or abandoned chase flows directly into flight, even if
       // the player leaves high above the docks. Preserve a safe recovery pad.

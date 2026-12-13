@@ -45,6 +45,7 @@ private:
     UProceduralMeshComponent* LoadPart(int32 Id, USceneComponent* Parent, bool bShadow);
     void BuildDrives(int32 Id);
     void BuildWalker();
+    void BuildDuneRide();
     void BuildInstruments();
     void UpdateWalker(float DeltaSeconds);
     void UpdateDigits();
@@ -65,6 +66,10 @@ private:
     TObjectPtr<UProceduralMeshComponent> Body;
     UPROPERTY(Transient)
     TObjectPtr<UProceduralMeshComponent> Rider;
+    UPROPERTY(Transient)
+    TObjectPtr<UProceduralMeshComponent> RiderChest;
+    UPROPERTY(Transient)
+    TObjectPtr<UProceduralMeshComponent> RiderHelmet;
     UPROPERTY(Transient)
     TObjectPtr<UProceduralMeshComponent> Cockpit;
     UPROPERTY(Transient)

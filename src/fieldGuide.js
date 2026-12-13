@@ -32,6 +32,7 @@ export function fieldGuide({
   announce,
   trial,
   escapeRace,
+  inspect,
 }) {
   const url = new URL(location.pathname, location.href);
   url.searchParams.set("world", planet);
@@ -145,6 +146,7 @@ export function fieldGuide({
     modal(
       title + " · Explore",
       `<div class="passport">
+    ${planet === "dust" ? row("workshop", "Meet the pit crew", "View the pilot and three droids near the start", UsersRound) : ""}
     <div class="fieldTitle">Contracts <strong>${credits} CR</strong></div>
     ${
       kind
@@ -196,6 +198,10 @@ export function fieldGuide({
     on("tryRace", () => {
       close();
       trial();
+    });
+    on("workshop", () => {
+      close();
+      inspect();
     });
     on("people", pilots);
     on("buy", () => {

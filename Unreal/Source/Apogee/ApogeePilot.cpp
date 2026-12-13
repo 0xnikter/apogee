@@ -160,13 +160,15 @@ void AApogeePilot::Present(const apo::Match& State,int32 NewSeat,int32 Place,int
         UE_LOG(LogTemp,Display,TEXT("APOGEE sector=%d seat=%d active=%d queue=%d position=%d"),State.world,NewSeat,HumanCount,Total,Place);
     const bool Change=LastScene!=State.world||Frame.round!=State.round;
     if(LocalScene.Sector!=State.world)LocalScene.Enter(GetWorld(),State.world);
+    if(State.world==apo::City&&LocalScene.Planet.IsValid()&&Frame.chase.active!=State.chase.active)
+        LocalScene.Planet->NightLighting(State.chase.active);
     if(Change||Seat!=NewSeat){
         if(LastScene>=0){
             Transition=.86f;
             Tone(TEXT("Fold"),.52f);
             if(Seat<0&&NewSeat>=0)Notice(TEXT("Your seat is ready    /    You have control"));
         }
-        bSnap=true;Waypoint=-1;LookYaw=LookPitch=0;
+        bSnap=true;bGarageView=false;Waypoint=-1;LookYaw=LookPitch=0;
         if(State.world==apo::Station)bCockpit=true;
         if(LastScene==apo::Station&&State.world!=apo::Station)bCockpit=false;
         if(NewSeat>=0)ServerAction(apo::Fit,Selection+7*Paint+49*Handling);
@@ -198,7 +200,10 @@ void AApogeePilot::Menu(int32 Page){
 }
 void AApogeePilot::Handle(int32 Code){
     Tone(TEXT("Switch"),.35f);
-    if(Code>=100&&Code<=106){
+    if(Code==128){
+        if(!bDirector){Notice(TEXT("Only the host can start the chase"));return;}
+        ServerAction(apo::Pursue,0);Menu(0);bMap=false;bCockpit=false;
+    }else if(Code>=100&&Code<=106){
         if(!bDirector){Notice(TEXT("Only the host can move the group"));return;}
         ServerAction(apo::Travel,Code-100);Menu(0);bMap=false;bCockpit=Code==105;
     }else if(Code>=120&&Code<=126){
@@ -286,7 +291,7 @@ void AApogeePilot::Controls(float Dt){
             if(Press(EKeys::Period)&&HostAddress.Len()<15)HostAddress+=TEXT(".");
             if(Press(EKeys::BackSpace)&&HostAddress.Len())HostAddress.LeftChopInline(1);
         }
-        if(Press(EKeys::Enter)||Press(EKeys::Gamepad_FaceButton_Bottom))Handle(PageId==6?31:1);
+        if(Press(EKeys::Enter)||Press(EKeys::Gamepad_FaceButton_Bottom))Handle(PageId==6?31:PageId==1&&bDirector?121:1);
         else if(Press(EKeys::LeftMouseButton)){
             float X=0,Y=0;
             if(GetMousePosition(X,Y)){
@@ -303,6 +308,13 @@ void AApogeePilot::Controls(float Dt){
         LookYaw=apo::delta(LookYaw+DX*.135f+Analog(GetInputAnalogKeyState(EKeys::Gamepad_RightX))*Dt*128);
         const float Up=LookPitch+DY*.11f+Analog(GetInputAnalogKeyState(EKeys::Gamepad_RightY))*Dt*90;
         LookPitch=FMath::Clamp(Up,-72.f,75.f);
+        if(Press(EKeys::N)&&Frame.world==apo::Dust&&!Frame.battle){
+            bGarageView=!bGarageView;bCockpit=false;bSnap=true;
+            LookYaw=bGarageView?133:0;LookPitch=bGarageView?-7:0;
+        }
+        if(bGarageView&&(Down(EKeys::W)||Down(EKeys::S)||Press(EKeys::L)||Press(EKeys::C))){
+            bGarageView=false;bSnap=true;LookYaw=LookPitch=0;
+        }
         if(Press(EKeys::B))Handle(3);
         if(Press(EKeys::J))Handle(4);
         if(Seat<0){
@@ -343,6 +355,19 @@ void AApogeePilot::Controls(float Dt){
     }
 }
 void AApogeePilot::SyncModels(){
+    if(Frame.chase.active){
+        if(!Courier.IsValid()){
+            auto* Lead=GetWorld()->SpawnActor<AApogeeCraft>();
+            Lead->Configure(apo::City,1,FLinearColor(1.f,.32f,.016f));
+            Lead->SetActorScale3D(FVector(1.32));
+            Courier=Lead;
+        }
+        const float Progress=Frame.chase.along+(Frame.chase.outcome?0:ElapsedSinceFrame*53.f);
+        const auto Point=apo::NightRun::at(Progress);
+        const auto Delta=apo::NightRun::at(Progress+5)-Point;
+        Courier->SetActorLocationAndRotation(UnrealPos(Point),FRotator(Delta.pitch(),Delta.yaw(),14*std::sin(Progress*.02f)));
+        Courier->SetFlight(55.f,0.f,true,false,false);
+    }else if(Courier.IsValid()){Courier->Destroy();Courier.Reset();}
     const int32 Target=Follow();
     for(int i=0;i<4;i++){
         const auto& S=Render[i];
@@ -392,6 +417,11 @@ void AApogeePilot::Cameras(float Dt){
     auto* C=Camera->GetCameraComponent();
     C->PostProcessSettings.AutoExposureBias=Rocket?-.3f:0;
     float Yaw=S.yaw+LookYaw,Pitch=LookPitch+S.pitch*(First?.76f:.27f);
+    if(Frame.chase.active&&!Hero&&!S.dead){
+        const auto Delta=apo::NightRun::at(Frame.chase.along)-S.p;
+        Pitch=LookPitch+FMath::Clamp(Delta.pitch()*.81f,-28.f,26.f);
+        if(!First)Yaw+=FMath::Clamp(apo::delta(Delta.yaw()-S.yaw),-17.f,17.f)*.54f;
+    }
     if(Hero){Yaw=S.yaw+132+22*FMath::Sin(T*.16f);Pitch=-13+3*FMath::Cos(T*.13f);}
     if(Hero&&Frame.world==apo::Orbit){Yaw=10+3*FMath::Sin(T*.11f);Pitch=-6;}
     if(Hero&&Frame.world==apo::City){Yaw=1.5f+2.4f*FMath::Sin(T*.11f);Pitch=-8;}
@@ -411,14 +441,15 @@ void AApogeePilot::Cameras(float Dt){
         Fov=66;
     }else{
         float Dist=Hero?(S.model==5?1850:2220):Bike?1150:S.foot?385:S.model==5?1660:1920;
+        if(bGarageView&&Bike&&!S.dead&&!Hero){Fov=50;Dist=575;}
         if(S.dead>0)Dist+=580*(3.25f-S.dead);
         const FVector Origin=Pos+FVector(0,0,S.foot?153:Bike?130:95);
         FVector Offset=-Rotation.Vector()*Dist;
         if(Hero)Offset-=Rotation.RotateVector(FVector(0,Dist*.126f,0));
-        else Offset.Z+=S.foot?50:Bike?95:243;
+        else Offset.Z+=S.foot?50:Bike?95:Frame.chase.active?548:243;
         // Leave room for overhead traffic in the waterways, with the ship
         // in the lower third and a level horizon independent of its bank.
-        if(!Hero)Rotation.Pitch-=S.foot?6:Canal?2.25:6.5;
+        if(!Hero)Rotation.Pitch-=S.foot?6:Frame.chase.active?7:Canal?2.25:6.5;
         Pos=Origin+Offset;
         if(apo::surface(Frame.world)){
             for(int j=1;j<=16;j++){
@@ -429,6 +460,8 @@ void AApogeePilot::Cameras(float Dt){
             Pos.Z=FMath::Max(Pos.Z,100.*LocalScene.floor({float(Pos.X*.01),float(Pos.Y*.01),0})+48.);
         }
     }
+    if(bGarageView&&Bike&&!S.dead&&!Hero&&!First)
+        Rotation=(UnrealPos(S.p)+FVector(0,0,57)-Pos).Rotation();
     if(!Hero&&!First)Fov+=FMath::Min(8.f,S.v.len()*.035f)+(S.fast?6:0);
     if(S.dead>0)Fov+=6;
     if(Transition>0)Fov+=22*Transition;
@@ -521,7 +554,7 @@ void AApogeePilot::PlayerTick(float DeltaSeconds){
             S.bank=Old.bank+(S.bank-Old.bank)*K;
         }
     }
-    LocalScene.Stream(Render[Follow()].p,Frame.elapsed);
+    LocalScene.Stream(Render[Follow()].p,Frame.elapsed,Render[Follow()].yaw);
     SyncModels();Cameras(Dt);Effects(Dt);
 #if !UE_BUILD_SHIPPING
     Review(Dt);

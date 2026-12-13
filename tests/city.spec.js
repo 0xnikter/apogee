@@ -66,3 +66,31 @@ test("night chase has its own invite, steering assist and a seamless exit", asyn
   await expect(page.locator("#trackAssist")).toContainText("Manual");
   expect(faults).toEqual([]);
 });
+
+test("inspect the Caldera rider and companions, ride and return", async ({
+  page,
+}) => {
+  const faults = [];
+  page.on("pageerror", (e) => faults.push(e.message));
+  await page.goto("/?world=dust&crew=1");
+  await expect(page.locator("#pitCrew strong")).toHaveText("Ash", {
+    timeout: 20000,
+  });
+  for (const name of ["Switch", "Brass", "Mote", "Ash"]) {
+    await page.click("#nextDroid");
+    await expect(page.locator("#pitCrew strong")).toHaveText(name);
+  }
+  await page.click("#backBike");
+  await expect(page.locator("#pitCrew")).toHaveCount(0);
+  await page.click("#contracts");
+  await page.click("#workshop");
+  await expect(page.locator("#pitCrew strong")).toHaveText("Ash");
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#pitCrew")).toHaveCount(0);
+  await page.click("#changeCam");
+  await expect(page.locator("#bridge")).toHaveClass(/pov/);
+  await page.click("#flightMenu");
+  await page.click("#goHome");
+  await expect(page.locator("#training")).toBeVisible();
+  expect(faults).toEqual([]);
+});

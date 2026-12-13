@@ -100,6 +100,8 @@ export function flight(opts) {
     read,
     signal,
   } = opts;
+  let portrait = -1,
+    workshopIntro = opts.crew;
   let chaseResult = false;
   const broadcast = !!first?.live;
   const surface = !!planet,
@@ -218,6 +220,7 @@ export function flight(opts) {
         announce: (...args) => announce(...args),
         trial,
         escapeRace,
+        inspect,
       })
     : null;
   let lastRole = first?.live?.role,
@@ -558,6 +561,39 @@ export function flight(opts) {
     if (!circuit?.racing) setThrottle(0);
     race.launch();
   }
+  function returnRide() {
+    if (portrait < 0) return;
+    portrait = -1;
+    if (p) p.crewView = -1;
+    entry.classList.remove("atShop");
+    $("pitCrew")?.remove();
+    reset();
+  }
+  function inspect() {
+    if (!race || planet !== "dust") return;
+    if (circuit?.racing || !race.world.crew((portrait + 1) % 4)) {
+      announce("Meet the crew at the start · Stop near the flags", 3);
+      return;
+    }
+    if (inside) cameraMode();
+    reset();
+    portrait = (portrait + 1) % 4;
+    entry.classList.add("atShop");
+    $("pitCrew")?.remove();
+    const [name, role] = [
+      ["Ash", "Caldera pilot"],
+      ["Switch", "Pit mechanic"],
+      ["Brass", "Recovery crawler"],
+      ["Mote", "Flight companion"],
+    ][portrait];
+    if (portrait > 0) sound(name.toLowerCase());
+    entry.insertAdjacentHTML(
+      "beforeend",
+      `<section id="pitCrew"><div><small>${role}</small><strong>${name}</strong></div><button id="nextDroid">Next ${ic(ArrowRight)}</button><button id="backBike">Ride ${ic(Play)}</button></section>`,
+    );
+    call("nextDroid", inspect);
+    call("backBike", returnRide);
+  }
   function followCamera() {
     if (!surface) return;
     if (inside) cameraMode();
@@ -664,6 +700,14 @@ export function flight(opts) {
     if (!down || e.repeat) return;
     if (watching() && ["ArrowLeft", "ArrowRight"].includes(code))
       sim.cycle(code === "ArrowLeft" ? -1 : 1);
+    if (code === "KeyN" && planet === "dust") {
+      inspect();
+      return;
+    }
+    if (portrait >= 0 && code !== "KeyH" && code !== "KeyT") {
+      returnRide();
+      if (code === "Escape") return;
+    }
     if (code === "KeyT") clips.toggle();
     if (code === "KeyR") toggleMap();
     if (code === "Escape" || code === "KeyP") {
@@ -1079,6 +1123,15 @@ export function flight(opts) {
         : "WASD walk · Shift sprint · Space jump · F board";
     else if (surface && p.landed)
       hint = touch ? "Exit to explore on foot" : "F exit · Space take off";
+    if (
+      planet === "dust" &&
+      age >= 4 &&
+      age < 11 &&
+      !circuit?.racing &&
+      p.speed < 1 &&
+      !inside
+    )
+      hint = touch ? "Explore · Meet the pit crew" : "N · Meet the pit crew";
     if ((!surface && inside) || watching()) hint = "";
     put("tutorial", hint);
   }
@@ -1109,10 +1162,17 @@ export function flight(opts) {
     age += dt;
     hurt = Math.max(0, hurt - dt);
     hit = Math.max(0, hit - dt);
-    const input = controls(dt);
+    const input =
+      portrait < 0
+        ? controls(dt)
+        : { yaw: 0, pitch: 0, drive: 0, boost: false, throttle: 0 };
     if (surface) {
       circuit = race.step(dt, time, input, guide, peers);
       p = circuit.p;
+      if (workshopIntro) {
+        workshopIntro = false;
+        inspect();
+      }
       p.ping = age < pingTime ? ping : null;
       p.racing = circuit.racing;
       peers = roam.update(p, dt);
@@ -1155,6 +1215,18 @@ export function flight(opts) {
       bars.rotation.x = -look.y;
       animateBars(bars, time, Math.abs(p.speed), p.energy, p.bank);
     } else if (bars) bars.visible = false;
+    if (portrait === 0) {
+      const theta = 0.81 + Math.sin(0.36 * time) * 0.48 - p.yaw;
+      const arm = camera.aspect < 1 ? 5.08 : 4.19;
+      camera.position.set(
+        p.x + arm * Math.sin(theta),
+        p.y + 1.39 + 0.34 * Math.cos(0.42 * time),
+        p.z - arm * Math.cos(theta),
+      );
+      camera.fov = camera.aspect < 1 ? 53 : 42;
+      camera.updateProjectionMatrix();
+      camera.lookAt(p.x, p.y + 0.61, p.z);
+    } else if (portrait > 0) race.world.portrait(camera, portrait - 1, time);
     if (city) harbor.update(p, time);
     else if (!surface) system.update(time, false, first.sector);
     fx.update(dt);
@@ -1170,6 +1242,10 @@ export function flight(opts) {
     updateUI();
     clips.frame();
     warp(age);
+    if (portrait >= 0) {
+      $("fx").getContext("2d").clearRect(0, 0, $("fx").width, $("fx").height);
+      return;
+    }
     hud.draw({
       p,
       players,
@@ -1200,6 +1276,7 @@ export function flight(opts) {
       roam?.leave();
     },
     stop() {
+      returnRide();
       destroyed = true;
       clips.close();
       entry.classList.remove("watching");

@@ -152,7 +152,7 @@ function materials() {
 // share vertices, including individually posed limbs of the walking pilot.
 class Forge {
   constructor() {
-    this.bins = Array.from({ length: 5 }, () => ({
+    this.bins = Array.from({ length: 10 }, () => ({
       p: [],
       n: [],
       uv: [],
@@ -329,7 +329,18 @@ class Forge {
       geo.setIndex(b.i);
       geo.computeBoundingSphere();
       const m = new T.Mesh(geo, materials()[j]);
-      m.name = ["Armor", "Livery", "Hardware", "Lights", "Visor"][j];
+      m.name = [
+        "Armor",
+        "Livery",
+        "Hardware",
+        "Lights",
+        "Visor",
+        "Canvas",
+        "Leather",
+        "Dust shield",
+        "Desert shell",
+        "Stripe",
+      ][j];
       g.add(m);
     });
     if (this.effects.length) g.add(exhaust(this.effects));
@@ -772,42 +783,957 @@ function boot(a, p, q) {
     0.018,
   );
 }
+// Cut leather, canvas and a rubbed bronze shell replace the rescue suit on
+// the open speeder. Keep the pressure suit for a walker outside the canyon.
+const cloth = 5,
+  hide = 6,
+  shield = 7,
+  sand = 8,
+  patrol = 9;
+const canvas = 0x9b8161,
+  leather = 0x563328,
+  linen = 0xd2b183,
+  gunmetal = 0x3c3934,
+  tan = 0xb9905e,
+  brass = 0xb57632,
+  soot = 0x292321,
+  oxblood = 0xae3922;
+function fieldKit() {
+  if (materials()[cloth]) return;
+  const c = document.createElement("canvas");
+  c.width = c.height = 512;
+  const ctx = c.getContext("2d");
+  let seed = 410912;
+  const roll = () =>
+    ((seed = (Math.imul(seed, 1664525) + 1013904223) | 0) >>> 0) / 4294967296;
+  const img = ctx.createImageData(512, 512);
+  for (let y = 0; y < 512; y++)
+    for (let x = 0; x < 512; x++) {
+      const i = 4 * (y * 512 + x);
+      const weave = ((x >> 1) + (y >> 1)) & 1 ? (x & 1) * 34 : (y & 1) * 34;
+      const f = 197 + weave + roll() * 21 - (x % 51 === 0 ? 36 : 0);
+      img.data[i] = f;
+      img.data[i + 1] = f - 1;
+      img.data[i + 2] = f - 4;
+      img.data[i + 3] = 255;
+    }
+  ctx.putImageData(img, 0, 0);
+  const weave = new T.CanvasTexture(c);
+  weave.wrapS = weave.wrapT = T.RepeatWrapping;
+  weave.colorSpace = T.SRGBColorSpace;
+  materials()[cloth] = new T.MeshStandardMaterial({
+    vertexColors: true,
+    map: weave,
+    bumpMap: weave,
+    bumpScale: 0.0018,
+    roughness: 0.913,
+    metalness: 0.012,
+  });
+  materials()[hide] = new T.MeshStandardMaterial({
+    vertexColors: true,
+    map: weave,
+    bumpMap: weave,
+    bumpScale: 0.00124,
+    roughness: 0.537,
+    metalness: 0.078,
+  });
+  materials()[shield] = new T.ShaderMaterial({
+    vertexShader: `
+    #include <morphtarget_pars_vertex>
+    varying vec3 normalView, eye;
+    void main(){
+      vec3 transformed=position;
+      vec3 objectNormal=normal;
+      #include <morphnormal_vertex>
+      #include <morphtarget_vertex>
+      vec4 p=modelViewMatrix*vec4(transformed,1.);
+      normalView=normalMatrix*objectNormal;
+      eye=-p.xyz;
+      gl_Position=projectionMatrix*p;
+    }`,
+    fragmentShader: `
+    varying vec3 normalView,eye;
+    void main(){
+      vec3 n=normalize(normalView),v=normalize(eye),r=reflect(-v,n);
+      float rim=pow(clamp(1.-dot(n,v),0.,1.),2.);
+      float horizon=.18+.115*r.x-.032*sin(r.x*18.);
+      vec3 amber=mix(vec3(.021,.005,.002),vec3(.195,.058,.013),smoothstep(-.4,.15,r.y));
+      vec3 sky=mix(vec3(.736,.395,.126),vec3(.071,.164,.205),smoothstep(.15,.83,r.y));
+      vec3 col=mix(amber,sky,smoothstep(horizon-.025,horizon+.027,r.y));
+      col+=vec3(.644,.402,.132)*exp(-abs(r.y-horizon-.047)*36.);
+      col+=vec3(1.,.876,.719)*pow(max(0.,dot(r,normalize(vec3(-.6,.47,.86)))),95.)*2.;
+      gl_FragColor=vec4(col+vec3(.29,.156,.061)*rim,1.);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`,
+  });
+  const enamelMap = document.createElement("canvas");
+  enamelMap.width = enamelMap.height = 1024;
+  const brush = enamelMap.getContext("2d");
+  brush.drawImage(materials()[S].map.image, 0, 0);
+  for (const n of [19, 69, 267]) {
+    const speck = document.createElement("canvas");
+    speck.width = speck.height = n;
+    const g = speck.getContext("2d");
+    const rgba = g.createImageData(n, n);
+    for (let i = 0; i < rgba.data.length; i += 4) {
+      rgba.data[i] = 51;
+      rgba.data[i + 1] = 34;
+      rgba.data[i + 2] = 21;
+      rgba.data[i + 3] = 54 * roll() ** 3;
+    }
+    g.putImageData(rgba, 0, 0);
+    brush.drawImage(speck, 0, 0, 1024, 1024);
+  }
+  for (let j = 0; j < 390; j++) {
+    const x = roll() * 1024,
+      y = roll() * 1024;
+    for (let k = 0; k < 8; k++) {
+      const a = x + roll() * 14,
+        b = y + roll() * 25;
+      brush.fillStyle = "#301d1593";
+      brush.fillRect(a, b, 1.3, 1 + roll() * 7);
+      brush.fillStyle = "#ffffed9a";
+      brush.fillRect(a + 2, b, 1, 1 + roll() * 3);
+    }
+  }
+  const map = new T.CanvasTexture(enamelMap);
+  map.colorSpace = T.SRGBColorSpace;
+  map.wrapS = map.wrapT = T.RepeatWrapping;
+  map.anisotropy = 4;
+  for (let id of [sand, patrol]) {
+    materials()[id] = new T.MeshStandardMaterial({
+      map,
+      bumpMap: map,
+      bumpScale: 0.0037,
+      vertexColors: true,
+      metalness: 0.32,
+      roughness: id === sand ? 0.486 : 0.409,
+    });
+  }
+}
+
+// Cross-sections are elliptical along the limb axis, with smaller compression
+// folds at the elbow and knee. This avoids toy-like spheres and rigid tubes.
+function tailor(a, start, end, rows, color, kind = cloth, n = 12) {
+  const A = v(...start),
+    dir = v(...end).sub(A);
+  const geometry = new T.BufferGeometry(),
+    pts = [],
+    uv = [],
+    tri = [];
+  const basis = v(1, 0, 0);
+  if (abs(dir.x) > dir.length() * 0.9) basis.set(0, 0, 1);
+  const across = basis.cross(dir).normalize();
+  const wide = dir.clone().cross(across).normalize();
+  for (let i = 0; i < rows.length; i++) {
+    const [t, r, h = r, offset = 0] = rows[i];
+    const center = A.clone()
+      .addScaledVector(dir, t)
+      .addScaledVector(across, offset);
+    for (let j = 0; j < n; j++) {
+      const u = (TAU * j) / n;
+      const p = center
+        .clone()
+        .addScaledVector(wide, r * cos(u))
+        .addScaledVector(across, h * sin(u));
+      pts.push(...p.toArray());
+      uv.push((j / n) * 0.86, t * dir.length() * 2.17);
+      if (i) {
+        const o = (i - 1) * n + j,
+          k = (i - 1) * n + ((j + 1) % n);
+        tri.push(o, k, k + n, o, k + n, o + n);
+      }
+    }
+  }
+  const last = (rows.length - 1) * n;
+  for (let i = 1; i < n - 1; i++)
+    tri.push(0, i + 1, i, last, last + i, last + i + 1);
+  geometry.setAttribute("position", new T.Float32BufferAttribute(pts, 3));
+  geometry.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
+  geometry.setIndex(tri.reverse());
+  geometry.computeVertexNormals();
+  a.add(geometry, kind, color);
+}
+
+function dustHelmet(a, center) {
+  const p = (x, y, z) => [x + center[0], y + center[1], z + center[2]];
+  const shell = (rows, c, k, power = 0.78, n = 22) =>
+    a.shape(
+      rows.map(([y, z, rz, rx]) => [...p(0, y, z), rz, rx]),
+      c,
+      k,
+      power,
+      n,
+      "y",
+    );
+  shell(
+    [
+      [-0.141, 0.006, 0.118, 0.098],
+      [-0.086, 0.008, 0.148, 0.137],
+      [0.018, 0.006, 0.171, 0.144],
+      [0.085, 0.016, 0.148, 0.135],
+      [0.145, 0.021, 0.099, 0.091],
+      [0.161, 0.024, 0.044, 0.036],
+    ],
+    gunmetal,
+    M,
+  );
+  shell(
+    [
+      [-0.099, 0.089, 0.092, 0.107],
+      [-0.024, 0.049, 0.139, 0.149],
+      [0.054, 0.015, 0.171, 0.15],
+      [0.103, 0.021, 0.152, 0.135],
+      [0.142, 0.022, 0.121, 0.108],
+      [0.165, 0.019, 0.073, 0.065],
+      [0.17, 0.017, 0.041, 0.039],
+    ],
+    0xd7b589,
+    sand,
+    0.911,
+  );
+  // Tinted wraparound lens inset inside diagonal cheek guards.
+  shell(
+    [
+      [-0.076, -0.084, 0.093, 0.106],
+      [-0.041, -0.083, 0.112, 0.141],
+      [0.032, -0.084, 0.109, 0.143],
+      [0.076, -0.066, 0.12, 0.124],
+    ],
+    black,
+    hide,
+    0.564,
+  );
+  shell(
+    [
+      [-0.059, -0.097, 0.099, 0.118],
+      [-0.017, -0.087, 0.122, 0.149],
+      [0.046, -0.085, 0.118, 0.145],
+      [0.063, -0.085, 0.103, 0.119],
+    ],
+    white,
+    shield,
+    0.568,
+    28,
+  );
+  shell(
+    [
+      [-0.148, -0.1, 0.078, 0.073],
+      [-0.108, -0.113, 0.104, 0.113],
+      [-0.083, -0.115, 0.102, 0.107],
+      [-0.042, -0.13, 0.061, 0.065],
+    ],
+    soot,
+    hide,
+    0.584,
+  );
+  shell(
+    [
+      [-0.137, -0.165, 0.052, 0.065],
+      [-0.083, -0.159, 0.063, 0.078],
+      [-0.052, -0.155, 0.054, 0.047],
+    ],
+    0xb9966c,
+    sand,
+    0.634,
+    14,
+  );
+  for (let j = -2; j <= 2; j++)
+    a.block(
+      p(j * 0.021, -0.101, -0.22 + abs(j) * 0.006),
+      [0.012, 0.037, 0.011],
+      black,
+      M,
+      [-0.11, 0, 0],
+    );
+  a.shape(
+    [
+      [...p(0, 0.068, -0.233), 0.113, 0.008],
+      [...p(0, 0.078, -0.197), 0.143, 0.016],
+      [...p(0, 0.084, -0.116), 0.148, 0.021],
+      [...p(0, 0.062, 0.025), 0.147, 0.025],
+    ],
+    0x594334,
+    hide,
+    0.52,
+  );
+  a.shape(
+    [
+      [...p(0, 0.081, -0.226), 0.117, 0.005],
+      [...p(0, 0.092, -0.152), 0.142, 0.009],
+      [...p(0, 0.096, -0.091), 0.132, 0.014],
+      [...p(0, 0.064, 0.02), 0.126, 0.013],
+    ],
+    0xd3a476,
+    sand,
+    0.62,
+  );
+  for (const s of [-1, 1]) {
+    const cheek = [
+      [s * 0.048, -0.116, -0.202],
+      [s * 0.101, -0.091, -0.162],
+      [s * 0.131, -0.073, -0.098],
+      [s * 0.147, -0.028, 0.018],
+    ];
+    a.cable(
+      cheek.map((q) => p(...q)),
+      0.022,
+      0xd1ad7f,
+      sand,
+      6,
+    );
+    a.cable(
+      [
+        p(s * 0.067, -0.123, -0.193),
+        p(s * 0.102, -0.105, -0.12),
+        p(s * 0.121, -0.102, 0.015),
+      ],
+      0.011,
+      black,
+      M,
+      5,
+    );
+    a.rod(
+      p(0.137 * s, -0.013, 0.028),
+      p(0.162 * s, -0.014, 0.028),
+      0.063,
+      black,
+      M,
+      0.057,
+      16,
+    );
+    a.rod(
+      p(0.162 * s, -0.014, 0.028),
+      p(0.175 * s, -0.014, 0.028),
+      0.049,
+      brass,
+      M,
+      0.043,
+      16,
+    );
+    a.rod(
+      p(0.175 * s, -0.014, 0.028),
+      p(0.181 * s, -0.014, 0.028),
+      0.033,
+      soot,
+      hide,
+      0.032,
+      12,
+    );
+    a.rod(
+      p(0.181 * s, -0.014, 0.028),
+      p(0.184 * s, -0.014, 0.028),
+      0.014,
+      amber,
+      L,
+      0.012,
+      10,
+    );
+    a.cable(
+      [
+        p(0.096 * s, 0.078, -0.115),
+        p(0.081 * s, 0.14, -0.034),
+        p(0.081 * s, 0.128, 0.116),
+        p(0.099 * s, 0.073, 0.153),
+      ],
+      0.009,
+      leather,
+      hide,
+      8,
+    );
+    a.block(
+      p(s * 0.072, 0.012, 0.178),
+      [0.049, 0.029, 0.026],
+      brass,
+      M,
+      [0.145, 0.28 * s, 0],
+      0.006,
+    );
+  }
+  a.cable(
+    [
+      p(-0.138, 0.014, 0.066),
+      p(-0.103, 0.025, 0.157),
+      p(0, 0.029, 0.188),
+      p(0.103, 0.025, 0.157),
+      p(0.138, 0.014, 0.066),
+    ],
+    0.014,
+    leather,
+    hide,
+  );
+  a.block(
+    p(0, -0.013, 0.191),
+    [0.143, 0.039, 0.017],
+    black,
+    hide,
+    [0.18, 0, 0],
+    0.005,
+  );
+  a.block(p(0, -0.015, 0.203), [0.088, 0.009, 0.006], amber, L);
+  for (let j = 0; j < 3; j++)
+    a.block(
+      p(-0.041 + j * 0.026, 0.083, 0.162),
+      [0.011, 0.036, 0.011],
+      oxblood,
+      hide,
+      [-0.419, 0, -0.209],
+    );
+}
+
 const seatHeight = 0.277,
   seatZ = 0.346,
   pilotScale = 1.508;
-function seatedPilot() {
+function posedPilot(tuck, turn, wave) {
   const a = new Forge(),
-    at = pilotChest(a, true);
-  for (let s of [-1, 1]) {
-    const shoulder = at(0.218 * s, 0.486, 0);
-    const elbow = [s * 0.318, 0.146, -0.414],
-      hand = [s * 0.333, 0.203, -0.802];
-    upperArm(a, s, shoulder, elbow);
-    gauntlet(a, elbow, hand);
-    for (let i = 0; i < 4; i++)
-      a.block(
-        [hand[0] + (i - 1.5) * 0.021, hand[1] + 0.017, hand[2] - 0.038],
-        [0.018, 0.069, 0.058],
-        slate,
-        S,
-        [0.078, 0, 0],
-        0.008,
-      );
-    const knee = [s * 0.239, -0.165, -0.405],
-      ankle = [s * 0.242, -0.544, -0.089];
-    thigh(a, s, [s * 0.104, 0, 0], knee);
-    boot(a, knee, ankle);
+    angle = -0.497 - 0.217 * tuck;
+  const rot = (x = 0, y = 0, z = 0) => [angle + x, y, z + turn * 0.116];
+  const at = (x, y, z) => {
+    const h = y * cos(angle) - z * sin(angle);
+    return [
+      x - h * turn * 0.156,
+      h + x * turn * 0.137,
+      y * sin(angle) + z * cos(angle),
+    ];
+  };
+  const waist = at(0, 0.061, 0),
+    chest = at(0, 0.523, 0);
+  a.oval([0, 0.017, 0.006], [0.187, 0.109, 0.143], 0x403433, cloth, [
+    angle * 0.3,
+    0,
+    0,
+  ]);
+  tailor(
+    a,
+    waist,
+    chest,
+    [
+      [-0.093, 0.165, 0.141],
+      [0.031, 0.176, 0.144],
+      [0.125, 0.159, 0.124],
+      [0.23, 0.177, 0.145],
+      [0.293, 0.164, 0.125],
+      [0.36, 0.181, 0.137],
+      [0.497, 0.184, 0.146],
+      [0.742, 0.208, 0.163],
+      [0.917, 0.239, 0.147],
+      [1.028, 0.198, 0.124],
+      [1.112, 0.112, 0.096],
+    ],
+    0x665145,
+    cloth,
+    18,
+  );
+  // Crossed load straps, brass adjusters, stitched piping and side satchels.
+  for (const s of [-1, 1]) {
+    const path = [
+      at(s * 0.139, 0.083, 0.089),
+      at(s * 0.167, 0.284, 0.114),
+      at(s * 0.162, 0.457, 0.121),
+      at(s * 0.163, 0.54, 0.041),
+      at(0.143 * s, 0.526, -0.088),
+      at(0.102 * s, 0.382, -0.159),
+      at(0.065 * s, 0.152, -0.139),
+    ];
+    a.cable(path, 0.031, leather, hide, 15);
+    a.cable(
+      path.map((p) => [
+        p[0] + s * 0.008,
+        p[1] + 0.014,
+        p[2] + (p[2] < -0.35 ? -0.011 : 0.018),
+      ]),
+      0.007,
+      tan,
+      cloth,
+      14,
+    );
+    a.block(
+      at(0.119 * s, 0.405, -0.178),
+      [0.086, 0.073, 0.046],
+      brass,
+      M,
+      rot(0.02, 0.05, s * 0.2),
+      0.009,
+    );
+    a.block(
+      at(0.119 * s, 0.406, -0.2),
+      [0.052, 0.034, 0.014],
+      soot,
+      hide,
+      rot(0.021, 0.053, s * 0.2),
+    );
+    a.block(
+      at(0.162 * s, 0.104, 0.039),
+      [0.117, 0.148, 0.17],
+      leather,
+      hide,
+      rot(0.03, 0.07 * s),
+      0.024,
+    );
+    a.block(
+      at(0.208 * s, 0.143, 0.05),
+      [0.043, 0.071, 0.156],
+      canvas,
+      cloth,
+      rot(0.03, 0.067 * s),
+      0.009,
+    );
+    a.block(
+      at(0.229 * s, 0.106, 0.049),
+      [0.021, 0.096, 0.041],
+      soot,
+      hide,
+      rot(),
+    );
+    a.block(
+      at(0.239 * s, 0.095, 0.044),
+      [0.012, 0.025, 0.029],
+      brass,
+      M,
+      rot(),
+    );
   }
-  const g = a.finish("Rider");
-  g.scale.setScalar(pilotScale);
-  g.position.set(0, seatHeight, seatZ);
-  return g;
+  tailor(
+    a,
+    waist,
+    chest,
+    [
+      [0.025, 0.183, 0.156],
+      [0.177, 0.179, 0.147],
+    ],
+    soot,
+    hide,
+    16,
+  );
+  a.block(at(0, 0.104, -0.158), [0.121, 0.072, 0.036], brass, M, rot(), 0.013);
+  // Reinforced survival pack with an asymmetric side canister and roll.
+  a.block(
+    at(0, 0.331, 0.143),
+    [0.317, 0.367, 0.151],
+    leather,
+    hide,
+    rot(),
+    0.047,
+  );
+  a.block(
+    at(-0.012, 0.309, 0.204),
+    [0.261, 0.263, 0.093],
+    canvas,
+    cloth,
+    rot(),
+    0.036,
+  );
+  a.block(
+    at(-0.012, 0.369, 0.251),
+    [0.253, 0.115, 0.056],
+    0xa4875f,
+    cloth,
+    rot(0.07),
+    0.022,
+  );
+  const packL = at(-0.218, 0.487, 0.175),
+    packR = at(0.218, 0.487, 0.175);
+  a.rod(packL, packR, 0.076, 0x92734d, cloth, 0.074, 16);
+  for (const s of [-1, 1]) {
+    const x = s * 0.089;
+    a.rod(
+      at(x - 0.018, 0.487, 0.175),
+      at(x + 0.018, 0.487, 0.175),
+      0.079,
+      leather,
+      hide,
+      0.079,
+      14,
+    );
+    a.cable(
+      [
+        at(x, 0.496, 0.244),
+        at(x, 0.418, 0.27),
+        at(x, 0.314, 0.273),
+        at(x, 0.195, 0.242),
+        at(x, 0.162, 0.204),
+      ],
+      0.014,
+      leather,
+      hide,
+    );
+    a.block(at(x, 0.34, 0.281), [0.048, 0.046, 0.017], brass, M, rot(), 0.004);
+    a.block(at(x, 0.342, 0.291), [0.031, 0.021, 0.007], soot, hide, rot());
+  }
+  a.block(
+    at(-0.011, 0.262, 0.256),
+    [0.093, 0.052, 0.023],
+    soot,
+    hide,
+    rot(),
+    0.005,
+  );
+  for (let j = 0; j < 3; j++)
+    a.block(
+      at(-0.037 + 0.026 * j, 0.263, 0.27),
+      [0.017, 0.009, 0.012],
+      j === 2 ? amber : cyan,
+      L,
+      rot(),
+    );
+  a.rod(
+    at(0.179, 0.182, 0.164),
+    at(0.179, 0.406, 0.164),
+    0.045,
+    steelTone,
+    M,
+    0.043,
+    12,
+  );
+  for (const h of [0.202, 0.326, 0.398])
+    a.rod(
+      at(0.179, h - 0.012, 0.164),
+      at(0.179, h + 0.012, 0.164),
+      0.047,
+      brass,
+      M,
+    );
+  a.rod(
+    at(-0.172, 0.385, 0.157),
+    at(-0.196, 0.734, 0.187),
+    0.007,
+    steelTone,
+    M,
+    0.004,
+    6,
+  );
+  a.block(at(-0.194, 0.715, 0.186), [0.016, 0.031, 0.015], amber, L);
+  // Wound neck cloth and two tapered, rippling tails.
+  for (let k = 0; k < 4; k++)
+    a.oval(
+      at(0, 0.543 + k * 0.03, -0.014),
+      [0.237 - k * 0.017, 0.066, 0.184 - k * 0.011],
+      [0x823628, 0xc64425, 0xaa2917, 0xd34a24][k],
+      cloth,
+      rot(0.122, 0, k % 2 ? 0.098 : -0.113),
+      18,
+    );
+  const knot = at(-0.126, 0.592, 0.129);
+  for (let j = 0; j < 2; j++) {
+    const rows = [];
+    for (let k = 0; k <= 19; k++) {
+      const u = k / 19,
+        flutter =
+          sin(9 * u + 1.5 * j) * 0.027 + wave * cos(10 * u + 1.5 * j) * 0.057;
+      rows.push([
+        knot[0] -
+          (j ? 0.147 : 0.269) * u +
+          0.055 * sin(7 * u) * u +
+          turn * 0.26 * u +
+          wave * 0.082 * u,
+        knot[1] -
+          0.093 * u -
+          (j ? 0.09 : 0) * u +
+          flutter * u +
+          tuck * 0.162 * u,
+        knot[2] + u * (j ? 1.06 : 1.415),
+        (0.098 + 0.017 * j) * (1 - 0.661 * u),
+        0.009 + 0.004 * sin(3 * u + 0.2),
+      ]);
+    }
+    const bin = a.bins[cloth],
+      start = bin.p.length;
+    a.shape(rows, j ? 0xeb5b26 : 0xb72811, cloth, 0.72, 8);
+    const seam = [];
+    for (let i = 0; i < rows.length; i++) {
+      const u = i / (rows.length - 1);
+      const tilt = (0.299 + 0.871 * sin(u * 6 + j * 0.82) + wave * 0.31) * u;
+      const [x, y, z, w] = rows[i];
+      for (let k = 0; k < 9; k++) {
+        const q = start + 3 * (9 * i + k);
+        for (const data of [bin.p, bin.n]) {
+          const a0 = data === bin.p ? x : 0,
+            b0 = data === bin.p ? y : 0;
+          const dx = data[q] - a0,
+            dy = data[q + 1] - b0;
+          data[q] = a0 + dx * cos(tilt) - dy * sin(tilt);
+          data[q + 1] = b0 + dx * sin(tilt) + dy * cos(tilt);
+        }
+      }
+      seam.push([x - w * cos(tilt), y - w * sin(tilt), z]);
+    }
+    // End cap shares the final fold of the fabric.
+    const tip = start + rows.length * 27 + 27;
+    for (let k = 0; k < 8; k++) {
+      const target = tip + 3 + 3 * k,
+        source = start + (rows.length - 1) * 27 + k * 3;
+      for (let d = 0; d < 3; d++) bin.p[target + d] = bin.p[source + d];
+    }
+    a.cable(seam, 0.004, j ? tan : 0xff8a38, cloth, 18);
+  }
+  const head = at(-0.024 * turn, 0.732, -0.046);
+  dustHelmet(a, head);
+  for (const s of [-1, 1]) {
+    const shoulder = at(0.218 * s, 0.481, 0.006);
+    const hand = [
+      (s * 0.503) / pilotScale,
+      (0.58 - seatHeight) / pilotScale,
+      (-0.862 - seatZ) / pilotScale,
+    ];
+    // Two-link reach with a lateral elbow pole. Palms remain pinned to the
+    // steering bar across all poses, even when the shoulders turn or dip.
+    const delta = v(...hand).sub(v(...shoulder)),
+      D = delta.length();
+    const pole = v(0.78 * s, -1, 0.38);
+    delta.normalize();
+    pole.addScaledVector(delta, -pole.dot(delta)).normalize();
+    const along = (D * D + 0.319 ** 2 - 0.374 ** 2) / (2 * D);
+    const elbow = v(...shoulder)
+      .addScaledVector(delta, along)
+      .addScaledVector(
+        pole,
+        Math.sqrt(Math.max(0.001, 0.319 ** 2 - along ** 2)),
+      )
+      .toArray();
+    tailor(
+      a,
+      shoulder,
+      elbow,
+      [
+        [-0.22, 0.066],
+        [-0.083, 0.107],
+        [0.163, 0.111],
+        [0.321, 0.096],
+        [0.477, 0.098],
+        [0.612, 0.087],
+        [0.733, 0.092],
+        [0.822, 0.079],
+        [0.907, 0.089],
+        [1.05, 0.076],
+      ],
+      canvas,
+      cloth,
+    );
+    piece(a, shoulder, elbow, 0.116, 0.111, 0x463222, hide, 0.268, 0.412, 16);
+    piece(a, shoulder, elbow, 0.12, 0.119, brass, M, 0.296, 0.322, 16);
+    piece(a, shoulder, elbow, 0.112, 0.103, leather, hide, 0.405, 0.479, 16);
+    piece(a, shoulder, elbow, 0.098, 0.094, tan, cloth, 0.664, 0.711, 16);
+    a.oval(
+      [shoulder[0] + s * 0.052, shoulder[1] + 0.024, shoulder[2]],
+      [0.082, 0.099, 0.113],
+      s > 0 ? 0xd4b181 : 0xa04722,
+      sand,
+      [0, 0, s * 0.199],
+      14,
+    );
+    a.oval(
+      [elbow[0] + 0.021 * s, elbow[1] - 0.01, elbow[2]],
+      [0.089, 0.088, 0.084],
+      leather,
+      hide,
+      null,
+      11,
+    );
+    tailor(
+      a,
+      elbow,
+      hand,
+      [
+        [0, 0.079],
+        [0.15, 0.087],
+        [0.295, 0.079],
+        [0.43, 0.075],
+        [0.687, 0.062],
+        [0.854, 0.054],
+        [1, 0.055],
+      ],
+      0x564738,
+      cloth,
+    );
+    piece(a, elbow, hand, 0.083, 0.069, leather, hide, 0.225, 0.69);
+    for (let t of [0.235, 0.366, 0.612, 0.713])
+      piece(
+        a,
+        elbow,
+        hand,
+        0.09 - 0.021 * t,
+        0.091 - 0.021 * t,
+        t === 0.366 ? brass : soot,
+        t === 0.366 ? M : hide,
+        t,
+        t + 0.039,
+      );
+    a.oval(
+      [hand[0], hand[1] + 0.019, hand[2] + 0.025],
+      [0.069, 0.048, 0.074],
+      soot,
+      hide,
+      null,
+      12,
+    );
+    for (let i = 0; i < 4; i++) {
+      const x = hand[0] + (i - 1.5) * 0.026;
+      a.cable(
+        [
+          [x, hand[1] + 0.043, hand[2] + 0.019],
+          [x, hand[1] + 0.04, hand[2] - 0.024],
+          [x, hand[1] - 0.001, hand[2] - 0.039],
+          [x, hand[1] - 0.026, hand[2] - 0.016],
+        ],
+        0.013,
+        leather,
+        hide,
+        5,
+      );
+    }
+    const cuff = pointAlong(elbow, hand, 0.492);
+    a.block(
+      [cuff[0] + 0.057 * s, cuff[1] + 0.051, cuff[2]],
+      [0.034, 0.066, 0.094],
+      steelTone,
+      M,
+      [0.038, 0.052, -0.467 * s],
+      0.011,
+    );
+    a.block(
+      [cuff[0] + 0.067 * s, cuff[1] + 0.067, cuff[2]],
+      [0.015, 0.031, 0.047],
+      amber,
+      L,
+      [0.038, 0.052, -0.467 * s],
+    );
+    const hip = [s * 0.107, 0.007, 0],
+      knee = [s * 0.258, -0.157, -0.413],
+      ankle = [s * 0.244, -0.546, -0.091];
+    tailor(
+      a,
+      hip,
+      knee,
+      [
+        [-0.119, 0.09],
+        [0.126, 0.119, 0.122],
+        [0.291, 0.124, 0.119],
+        [0.547, 0.111, 0.108],
+        [0.764, 0.098],
+        [0.83, 0.106],
+        [0.894, 0.093],
+        [1.067, 0.084],
+      ],
+      0x494138,
+      cloth,
+    );
+    piece(a, hip, knee, 0.123, 0.119, leather, hide, 0.479, 0.577);
+    piece(a, hip, knee, 0.113, 0.109, soot, hide, 0.688, 0.74);
+    a.block(
+      [s * 0.303, -0.048, -0.21],
+      [0.079, 0.145, 0.164],
+      canvas,
+      cloth,
+      [-0.338, 0, 0.079 * s],
+      0.021,
+    );
+    a.block(
+      [s * 0.337, -0.008, -0.226],
+      [0.024, 0.059, 0.161],
+      leather,
+      hide,
+      [-0.338, 0, 0],
+      0.007,
+    );
+    a.oval(
+      [s * 0.273, -0.163, -0.451],
+      [0.086, 0.106, 0.068],
+      0xb9925c,
+      sand,
+      [0.31, 0, 0],
+      14,
+    );
+    tailor(
+      a,
+      knee,
+      ankle,
+      [
+        [0, 0.085],
+        [0.143, 0.088],
+        [0.217, 0.083],
+        [0.384, 0.102],
+        [0.58, 0.087],
+        [0.748, 0.071],
+        [0.84, 0.069],
+        [0.894, 0.076],
+        [1.038, 0.073],
+      ],
+      0x49332b,
+      hide,
+    );
+    for (const t of [0.245, 0.332, 0.591, 0.704])
+      piece(
+        a,
+        knee,
+        ankle,
+        0.108 - t * 0.032,
+        0.106 - t * 0.032,
+        t === 0.332 ? tan : soot,
+        hide,
+        t,
+        t + 0.048,
+      );
+    a.block(
+      [ankle[0], -0.551, -0.156],
+      [0.147, 0.11, 0.252],
+      leather,
+      hide,
+      null,
+      0.04,
+    );
+    a.block(
+      [ankle[0], -0.616, -0.161],
+      [0.156, 0.027, 0.275],
+      black,
+      hide,
+      null,
+      0.009,
+    );
+    a.block(
+      [ankle[0], -0.557, -0.249],
+      [0.15, 0.079, 0.095],
+      gunmetal,
+      M,
+      null,
+      0.024,
+    );
+  }
+  return a.finish("Rider");
+}
+const steelTone = 0x756d62;
+let suitPrototype;
+function seatedPilot() {
+  if (!suitPrototype) {
+    fieldKit();
+    const base = posedPilot(0, 0, 0);
+    const poses = [
+      posedPilot(1, 0, 0),
+      posedPilot(0, 1, 0),
+      posedPilot(0, 0, 1),
+    ];
+    for (const [i, part] of base.children.entries()) {
+      const geo = part.geometry;
+      for (const field of ["position", "normal"]) {
+        geo.morphAttributes[field] = poses.map(
+          (g) => g.children[i].geometry.attributes[field],
+        );
+      }
+      geo.computeBoundingSphere();
+      part.updateMorphTargets();
+    }
+    base.scale.setScalar(pilotScale);
+    base.position.set(0, seatHeight, seatZ);
+    suitPrototype = base;
+  }
+  return suitPrototype.clone();
 }
 function bike(index) {
+  fieldKit();
   const a = new Forge(),
     racer = index === 1,
     truck = index === 2;
-  const base = racer ? slate : pearl,
+  const base = racer ? slate : truck ? 0xb99b6d : 0xdbc699,
     lower = racer ? dark : ironBlue;
   const nose = racer ? -2.856 : truck ? -2.499 : -2.677;
   // The keel, saddle and steering head are distinct load-bearing parts.
@@ -1290,7 +2216,391 @@ function bike(index) {
         L,
       );
     }
+    // Overlapping ceramic louvers around the drive. The vented saddle and
+    // heat-discoloured plumbing are deliberately visible from chase height.
+    const tip = 2.719;
+    for (let i = 0; i < 16; i++) {
+      const theta = (TAU * (i + 0.5)) / 16;
+      const station = (z, rad) =>
+        c(x + cos(theta) * rad * r, -0.113 + sin(theta) * rad * r, z);
+      a.rod(
+        station(tip - r * 0.979, 1.255),
+        station(tip - r * 0.281, 1.222),
+        r * 0.114,
+        i % 4 === 0 ? brass : 0x95836d,
+        M,
+        r * 0.087,
+        5,
+      );
+      if (i % 2 === 0)
+        a.rod(
+          station(tip - r * 0.086, 0.71),
+          station(tip - 0.004, 0.718),
+          r * 0.044,
+          amber,
+          L,
+          r * 0.043,
+          6,
+        );
+    }
+    a.ring(
+      c(x, -0.113, tip - r * 0.776),
+      1.286 * r,
+      0.013,
+      brass,
+      M,
+      [0, 0, 1],
+      28,
+    );
+    a.ring(
+      c(x, -0.113, tip - r * 0.923),
+      1.283 * r,
+      0.014,
+      steelTone,
+      M,
+      [0, 0, 1],
+      28,
+    );
+    a.ring(
+      c(x, -0.113, tip - 0.003),
+      r * 0.713,
+      0.014,
+      0x354968,
+      M,
+      [0, 0, 1],
+      28,
+    );
+    a.ring(c(x, -0.113, tip + 0.004), r * 0.587, 0.009, cyan, L);
+    // Airframe ribs and armoured conduits framing the nacelles.
+    for (let h of [0, 0.061]) {
+      a.cable(
+        [
+          c(0.298, 0.077 + h, 0.777),
+          c(x - 0.156, 0.264 + h, 1.067),
+          c(x - 0.197, 0.281 + h, 1.521),
+          c(x - 0.231, 0.216 + h, 1.963),
+          c(x - 0.201, 0.133 + h, 2.284),
+        ],
+        0.022,
+        h ? brass : soot,
+        M,
+        12,
+      );
+    }
+    for (let k = 0; k < 8; k++) {
+      const z = 1.392 + k * 0.086,
+        top = 0.368 - 0.064 * (z - 1.42);
+      a.block(
+        c(x + 0.018, top, z),
+        [r * 0.819, 0.078, 0.059],
+        k === 1 || k === 7 ? brass : gunmetal,
+        M,
+        [-0.11, 0.171 * s, 0.026 * s],
+      );
+      a.block(
+        c(x + 0.018, top + 0.036, z),
+        [r * 0.755, 0.013, 0.028],
+        k === 2 ? amber : ironBlue,
+        k === 2 ? L : M,
+        [-0.11, 0.171 * s, 0.026 * s],
+      );
+    }
+    a.rod(
+      c(x - r * 0.937, 0.207, 2.361),
+      c(x + r * 0.932, 0.203, 2.366),
+      0.029,
+      gunmetal,
+      M,
+      0.028,
+      8,
+    );
+    a.rod(
+      c(x - 0.153, 0.212, 2.389),
+      c(x + 0.152, 0.212, 2.389),
+      0.016,
+      red,
+      L,
+    );
+    // Side skirts, turbine intake, pylon guards and embossed stripes.
+    const outer = wide + 0.285;
+    for (let j = 0; j < 10; j++) {
+      const t = (TAU * j) / 10;
+      a.rod(
+        c(outer, -0.211 + cos(t) * 0.083, -1.532 + sin(t) * 0.083),
+        c(
+          outer + 0.036,
+          -0.211 + cos(t + 0.228) * 0.149,
+          -1.532 + sin(t + 0.228) * 0.149,
+        ),
+        0.014,
+        gunmetal,
+        M,
+        0.021,
+        5,
+      );
+    }
+    a.ring(
+      c(outer + 0.025, -0.211, -1.532),
+      0.176,
+      0.016,
+      brass,
+      M,
+      [s, 0, 0],
+      24,
+    );
+    rail(
+      [
+        [wide, -0.359, nose - 0.049, 0.084, 0.093],
+        [wide + 0.067, -0.134, -2.163, 0.126, 0.059],
+        [wide + 0.087, 0.052, -1.763, 0.147, 0.089],
+        [wide + 0.064, 0.076, -1.353, 0.117, 0.091],
+        [wide - 0.011, 0.045, -1.087, 0.058, 0.036],
+      ],
+      gunmetal,
+      M,
+      0.48,
+    );
+    rail(
+      [
+        [wide, -0.327, nose - 0.023, 0.065, 0.044],
+        [wide + 0.063, -0.098, -2.154, 0.121, 0.052],
+        [wide + 0.091, 0.092, -1.807, 0.131, 0.062],
+        [wide + 0.074, 0.16, -1.435, 0.117, 0.041],
+        [wide + 0.021, 0.113, -1.174, 0.062, 0.025],
+      ],
+      base,
+      S,
+      0.57,
+    );
+    for (let j = 0; j < 5; j++) {
+      const zz = -1.928 + 0.083 * j;
+      a.block(
+        c(wide + 0.083, 0.136 + 0.016 * j, zz),
+        [0.218, 0.041, 0.046],
+        dark,
+        M,
+        [-0.14, 0.12 * s, 0],
+      );
+    }
+    a.cable(
+      [
+        c(wide, -0.483, nose - 0.068),
+        c(wide + 0.139, -0.381, nose + 0.211),
+        c(wide + 0.222, -0.248, -2.131),
+        c(wide + 0.244, -0.137, -1.714),
+      ],
+      0.026,
+      steelTone,
+      M,
+      9,
+    );
+    a.rod(
+      c(wide - 0.083, -0.337, nose + 0.054),
+      c(wide + 0.101, -0.336, nose + 0.067),
+      0.027,
+      amber,
+      L,
+    );
+    a.cable(
+      [
+        c(0.215, -0.147, -0.584),
+        c(0.497, 0.031, -0.976),
+        c(0.572, 0.099, -1.487),
+        c(wide - 0.05, 0.093, -1.447),
+      ],
+      0.032,
+      brass,
+      M,
+    );
+    a.cable(
+      [
+        c(0.174, -0.188, -0.681),
+        c(0.392, -0.149, -1.297),
+        c(0.492, -0.171, -2.017),
+        c(wide, -0.219, -2.078),
+      ],
+      0.031,
+      gunmetal,
+      M,
+    );
+    // Long engine casing bridges the empty space below the tank.
+    rail(
+      [
+        [0.171, -0.06, -1.51, 0.059, 0.109],
+        [0.327, -0.143, -0.944, 0.119, 0.237],
+        [0.339, -0.218, -0.491, 0.108, 0.269],
+        [0.317, -0.344, 0.121, 0.076, 0.124],
+      ],
+      leather,
+      M,
+      0.571,
+    );
+    for (let i = 0; i < 5; i++) {
+      const z = -1.077 + 0.116 * i;
+      a.rod(
+        c(0.435, -0.253, z),
+        c(0.421, -0.073, z + 0.059),
+        0.026,
+        i % 2 ? steelTone : brass,
+        M,
+        0.028,
+        7,
+      );
+    }
+    a.cable(
+      [
+        c(0.252, -0.149, -1.16),
+        c(0.4, -0.468, -0.787),
+        c(0.246, -0.466, 0.024),
+        c(0.271, -0.352, 0.602),
+        c(0.371, -0.226, 0.913),
+      ],
+      0.028,
+      brass,
+      M,
+    );
+    for (let i = 0; i < 4; i++) {
+      const x = 0.442 + i * 0.044;
+      a.ring(c(x, 0.58, -0.862), 0.036, 0.004, steelTone, M, [s, 0, 0], 8);
+    }
+    a.rod(
+      c(0.328, 0.424, -1.189),
+      c(0.521, 0.491, -1.136),
+      0.011,
+      steelTone,
+      M,
+    );
+    a.block(
+      c(0.391, 0.595, -0.908),
+      [0.084, 0.089, 0.111],
+      gunmetal,
+      M,
+      [0, 0.09 * s, 0.21 * s],
+      0.012,
+    );
+    a.block(
+      c(0.391, 0.641, -0.899),
+      [0.046, 0.012, 0.046],
+      s === 1 ? red : cyan,
+      L,
+    );
+    // Canted plates catch a thin moving reflection over the rear pods.
+    rail(
+      [
+        [x + 0.082, 0.167, 1.633, 0.04, 0.05],
+        [x + 0.169, 0.276, 1.954, 0.05, 0.083],
+        [x + 0.271, 0.468, 2.409, 0.049, 0.119],
+        [x + 0.296, 0.539, 2.539, 0.024, 0.044],
+      ],
+      base,
+      S,
+      0.514,
+      12,
+    );
+    rail(
+      [
+        [x + 0.207, 0.361, 2.086, 0.034, 0.023],
+        [x + 0.275, 0.536, 2.418, 0.043, 0.039],
+        [x + 0.297, 0.566, 2.538, 0.016, 0.026],
+      ],
+      white,
+      P,
+      0.589,
+      12,
+    );
   }
+  // Waxed tactical roll, retaining straps and a pressed tail bulkhead.
+  a.shape(
+    [
+      [0, 0.289, 1.284, 0.209, 0.154],
+      [0, 0.285, 1.521, 0.224, 0.151],
+      [0, 0.264, 1.882, 0.189, 0.122],
+      [0, 0.233, 2.424, 0.063, 0.071],
+    ],
+    gunmetal,
+    M,
+    0.52,
+  );
+  a.rod(
+    [-0.406, 0.471, 1.118],
+    [0.406, 0.471, 1.118],
+    0.127,
+    canvas,
+    cloth,
+    0.124,
+    20,
+  );
+  for (const s of [-1, 1]) {
+    a.rod(
+      [s * 0.369, 0.471, 1.118],
+      [s * 0.413, 0.471, 1.118],
+      0.126,
+      leather,
+      hide,
+      0.114,
+      16,
+    );
+    a.rod(
+      [s * 0.411, 0.471, 1.118],
+      [s * 0.419, 0.471, 1.118],
+      0.082,
+      tan,
+      cloth,
+      0.077,
+      12,
+    );
+    a.rod(
+      [s * 0.214, 0.471, 1.118],
+      [s * 0.277, 0.471, 1.118],
+      0.134,
+      leather,
+      hide,
+      0.134,
+      16,
+    );
+    a.block(
+      [s * 0.243, 0.568, 1.203],
+      [0.091, 0.028, 0.071],
+      brass,
+      M,
+      [0.671, 0, 0],
+      0.006,
+    );
+    a.block(
+      [s * 0.243, 0.58, 1.218],
+      [0.048, 0.018, 0.036],
+      black,
+      hide,
+      [0.671, 0, 0],
+    );
+    a.cable(
+      [
+        [s * 0.241, 0.56, 1.226],
+        [s * 0.253, 0.381, 1.298],
+        [s * 0.266, 0.366, 1.564],
+        [s * 0.154, 0.31, 1.997],
+      ],
+      0.024,
+      leather,
+      hide,
+    );
+  }
+  for (let j = 0; j < 6; j++) {
+    a.block(
+      [0, 0.438 - 0.013 * j, 1.484 + j * 0.087],
+      [0.279 - 0.006 * j, 0.059, 0.053],
+      j === 0 ? brass : steelTone,
+      M,
+      [-0.174, 0, 0],
+    );
+  }
+  a.rod([0, 0.214, 2.317], [0, 0.229, 2.673], 0.098, gunmetal, M, 0.054, 12);
+  a.rod([0, 0.229, 2.658], [0, 0.231, 2.703], 0.048, red, L, 0.044, 12);
+  a.rod([0, 0.128, -1.984], [0, 0.159, -2.097], 0.119, gunmetal, M, 0.098, 14);
+  a.rod([0, 0.159, -2.099], [0, 0.159, -2.133], 0.079, amber, L, 0.073, 14);
+  a.ring([0, 0.159, -2.129], 0.089, 0.012, brass, M);
+  a.bins[sand] = a.bins[S];
+  a.bins[S] = { i: [] };
   const g = a.finish("Caldera");
   g.add(seatedPilot());
   return g;
@@ -1329,7 +2639,7 @@ function walker() {
 function duplicate(key, factory, color) {
   if (!prototypes.has(key)) prototypes.set(key, factory());
   const model = prototypes.get(key).clone();
-  const ink = materials()[P].clone();
+  const ink = materials()[key.startsWith("dust") ? patrol : P].clone();
   ink.color.set(/^#[0-9a-f]{6}$/i.test(color) ? color : "#ff6428");
   model.traverse((o) => {
     if (o.isMesh && o.material === materials()[P]) o.material = ink;
@@ -1395,8 +2705,20 @@ export function animateRide(group, time, thrust = 0.3, bank = 0) {
   if (group.userData.ride === "dust") {
     const pilot = group.getObjectByName("Rider");
     if (pilot?.visible) {
-      pilot.rotation.z = bank * 0.125;
-      pilot.rotation.x = -0.044 * clamp(thrust) + 0.003 * sin(time * 4.05);
+      const power = clamp(thrust);
+      const lean = Math.max(-1, Math.min(1, bank * 1.67));
+      const flutter =
+        (0.224 + 0.739 * power) *
+        (0.61 * sin(time * 8.13) +
+          0.29 * sin(time * 12.69) +
+          0.1 * cos(time * 17));
+      for (const part of pilot.children) {
+        const weights = part.morphTargetInfluences;
+        if (!weights) continue;
+        weights[0] = power + 0.021 * sin(time * 2.761);
+        weights[1] = lean;
+        weights[2] = flutter;
+      }
     }
   }
 }

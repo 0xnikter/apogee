@@ -1,3 +1,4 @@
+import { depot } from "./depot.js";
 import * as T from "three";
 
 // Coordinates are inside the open parts of each channel. Only the side
@@ -1082,8 +1083,10 @@ export function buildPorts(scene, planet, terrain) {
       topY,
     });
   }
+  const mechanics = depot(root, fabric, terrain, planet, places);
   fabric.finish();
-  function update(pos, time = 0) {
+  function update(pos, time = 0, ship, dt) {
+    mechanics.update(pos, time, ship, dt);
     shaft.uniforms.clock.value = time;
     for (let [id, stop] of stops.entries()) {
       const {
@@ -1133,6 +1136,7 @@ export function buildPorts(scene, planet, terrain) {
     }
   }
   function collide(pos, r = 0) {
+    if (mechanics.contact(pos, r)) return true;
     const { x, y, z } = pos;
     for (const p of places)
       if (y >= p.y && (x - p.x) ** 2 + (z - p.z) ** 2 <= radius ** 2)
@@ -1193,5 +1197,12 @@ export function buildPorts(scene, planet, terrain) {
     scene.remove(root);
   }
   update(new T.Vector3(0, 24, 0), 0);
-  return { places, height, collide, update, dispose };
+  return {
+    places,
+    height,
+    collide,
+    update,
+    dispose,
+    portrait: mechanics.portrait,
+  };
 }

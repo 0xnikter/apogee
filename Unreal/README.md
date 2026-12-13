@@ -8,6 +8,16 @@ A native C++ spaceflight game for Apple Silicon. Fly a rocket from the Florida c
 
 Choose **Play city battle** for a three-minute skirmish against three bots over the canals. **Multiplayer** opens the LAN lobby. Choose **Free roam → Choose a world** to explore and land.
 
+## Night chase
+
+Press **Night chase** on the home screen. Follow the courier through three districts and collect nine seconds of signal in each. Cruise is automatic. **A D** steer, **E Q** change altitude, **W S** adjust speed and **G** toggles flight assist. On LAN, the host selects **Multiplayer → Night chase**. Any pilot in range can maintain the shared signal. The host can press **F** to end the chase. Use the same build for every player.
+
+![Night chase in Meridian](Frames/NightPursuit.jpg)
+
+## Caldera
+
+Choose **Free roam → Choose a world → Caldera**. Look for Switch and Brass by the landing pad. Mote accompanies the rider. **N** toggles a close view of your pilot. Move the mouse to orbit the hoverbike. Press **W** to ride, **C** for the cockpit and **H** for a clean screen.
+
 ## Fly the new fleet
 
 ![Fleet selection](Frames/FleetHangar.jpg)

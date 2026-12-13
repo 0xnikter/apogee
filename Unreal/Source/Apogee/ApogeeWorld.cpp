@@ -2384,6 +2384,8 @@ static UProceduralMeshComponent* Upload(AApogeeWorld* World, FKit& K, const FMat
     return Mesh;
 }
 
+#include "Workshop.inl"
+
 static void Generate(FKit& K, int32 Biome, int32 X, int32 Y)
 {
     FSeed R{Hash(X,Y,2821u+uint32(Biome)*101u)};
@@ -2408,6 +2410,7 @@ struct FApogeeWorldState
     TArray<USceneComponent*> Fixed, Rotors, Traffic;
     USkyLightComponent* Sky=nullptr;
     USceneComponent* Transit=nullptr;
+    USceneComponent* PitCrew[5]={};
     USceneComponent* SolarRace=nullptr;
     USceneComponent* Spindrift=nullptr;
     double TrainY=0;
@@ -2619,6 +2622,19 @@ void AApogeeWorld::Build(int32 Biome)
     }
     if (Biome==Caldera)
     {
+        using MakePart=void (*)(FKit&);
+        const MakePart Parts[]={MakeSwitchFrame,MakeSwitchHead,MakeBrassFrame,MakeBrassHead,MakeMote};
+        for(int I=0;I<5;I++){
+            FKit Rig(V(0,0,0));Parts[I](Rig);
+            auto* Component=Upload(this,Rig,TerrainMaterials);
+            State.PitCrew[I]=Component;
+            State.Fixed.Add(Component);
+            Component->SetRelativeScale3D(V(I<2?1.31:I<4?1.19:.90));
+            if(I<4){
+                const double X=I<2?4.7:7.45,Y=I<2?-13.68:1.55;
+                Component->SetRelativeLocationAndRotation(V(X,Y,Ground(Caldera,X,Y))*Unit,FRotator(0,I<2?-53:37,0));
+            }
+        }
         FKit Race(V(0,0,0));
         SunRace(Race);
         State.SolarRace=Upload(this,Race,TerrainMaterials);
@@ -2689,7 +2705,31 @@ bool AApogeeWorld::Obstructed(FVector Location,float Radius) const
     return false;
 }
 
-void AApogeeWorld::Stream(FVector Location,float Seconds)
+void AApogeeWorld::NightLighting(bool Enabled)
+{
+    TArray<UDirectionalLightComponent*> Sources;
+    GetComponents(Sources);
+    for(auto* Source:Sources){
+        const bool Key=Source->GetRelativeRotation().Yaw>100;
+        if(Key){
+            Source->SetRelativeRotation(FRotator(Enabled?-21:-10,174,0));
+            Source->SetAtmosphereSunLight(!Enabled);
+            Source->SetIntensity(Enabled?1.54f:8.7f);
+            Source->SetLightColor(Enabled?FLinearColor(.29f,.59f,1):FLinearColor(1,.656f,.415f));
+        }else{Source->SetIntensity(Enabled?.51f:1.27f);}
+    }
+    if(auto* Mist=FindComponentByClass<UExponentialHeightFogComponent>()){
+        Mist->SetFogDensity(Enabled?.022f:.015f);
+        Mist->SetFogInscatteringColor(Enabled?FLinearColor(.014f,.073f,.143f):FLinearColor(.175f,.122f,.197f));
+        Mist->SetVolumetricFogAlbedo(Enabled?FColor(66,149,204):FColor(230,220,210));
+    }
+    if(auto* Bounce=FindComponentByClass<USkyLightComponent>()){
+        Bounce->SetIntensity(Enabled?.41f:1.6f);
+        Bounce->RecaptureSky();
+    }
+}
+
+void AApogeeWorld::Stream(FVector Location,float Seconds,float Heading)
 {
     using namespace ApogeeLandscape;
     if (!WorldState) return;
@@ -2703,6 +2743,11 @@ void AApogeeWorld::Stream(FVector Location,float Seconds)
     }
     if (State.SolarRace)
     {
+        State.PitCrew[1]->SetRelativeRotation(FRotator(0,-53+31*std::sin(Seconds*1.52),0));
+        State.PitCrew[3]->SetRelativeRotation(FRotator(0,37+47*std::sin(Seconds*.92),0));
+        const V Scout=P+FRotator(0,Heading,0).RotateVector(V(2.84,4.27+.24*std::cos(Seconds*1.19),1.27+.166*std::sin(Seconds*2.39)));
+        State.PitCrew[4]->SetRelativeLocationAndRotation(Scout*Unit,
+            FRotator(5*std::cos(Seconds*2.6),Heading+19+16*std::sin(Seconds*.783),8*std::cos(Seconds*1.71)));
         State.SolarRace->SetRelativeRotation(FRotator(0,0,Seconds*5.31));
         const V Wind(0,7.36*std::sin(Seconds*.337),.58*std::sin(Seconds*.611));
         State.Spindrift->SetRelativeLocation(Wind*Unit);

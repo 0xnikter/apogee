@@ -18,8 +18,9 @@ public:
 
     /** 0 Caldera, 1 Meridian, 2 Pelagos, 6 Mars. Other indices clear the surface. */
     void Build(int32 Biome);
+    void NightLighting(bool Enabled);
     float GroundAt(FVector Location) const;
-    void Stream(FVector Location, float Seconds);
+    void Stream(FVector Location, float Seconds, float Heading=0);
     FVector Port(int32 Index) const;
     static const TCHAR* PortName(int32 Biome, int32 Index);
     /** Obstacles only. Compare the vehicle's clearance with GroundAt separately. */

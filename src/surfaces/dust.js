@@ -1,4 +1,5 @@
 import * as T from "three";
+import { caravan } from "./caravan.js";
 
 // Eroded sandstone basin. One mesh per tile includes dunes, talus, towers,
 // and arches. Quantized tile coordinates seed all surface features.
@@ -670,10 +671,12 @@ export function buildSurface(scene, seed = 1) {
         ]);
     }
   }
+  const yards = caravan(scene, height, uniforms);
   let lastX = Infinity,
     lastZ = Infinity;
   function update(pos, time = 0) {
     uniforms.time.value = time;
+    yards.update(pos, time);
     const sx = Math.floor(pos.x / tileSize),
       sz = Math.floor(pos.z / tileSize);
     if (sx === lastX && sz === lastZ) return;
@@ -708,12 +711,13 @@ export function buildSurface(scene, seed = 1) {
       tile.mesh.geometry.setDrawRange(0, near ? Infinity : tile.mainIndices);
     }
     shadow.refresh(
-      loaded.values(),
+      [...loaded.values(), yards],
       (sx + 0.5) * tileSize,
       (sz + 0.5) * tileSize,
     );
   }
   function collide({ x, y, z }, radius = 0) {
+    if (yards.collide({ x, y, z }, radius)) return true;
     const ix = Math.floor(x / tileSize),
       iz = Math.floor(z / tileSize);
     for (let a = ix - 1; a <= ix + 1; a++)
@@ -737,6 +741,7 @@ export function buildSurface(scene, seed = 1) {
     return false;
   }
   function dispose() {
+    yards.dispose();
     scene.remove(sky, ambient, light, fill);
     sky.geometry.dispose();
     sky.material.dispose();

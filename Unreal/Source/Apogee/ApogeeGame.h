@@ -22,7 +22,7 @@ struct FApogeeScene final : apo::Space {
     TWeakObjectPtr<AApogeeOrbit> SpaceView;
     int32 Sector=-1;
     void Enter(UWorld* World, int32 Destination);
-    void Stream(apo::V Position,float Time);
+    void Stream(apo::V Position,float Time,float Heading=0);
     apo::V port(int Index) const override;
     float floor(apo::V Position) const override;
     bool blocked(apo::V Position,float Radius) const override;
@@ -39,7 +39,7 @@ public:
     virtual void Logout(AController* Exiting) override;
     virtual void Tick(float DeltaSeconds) override;
     void Command(AApogeePilot* Pilot,int32 What,int32 Argument);
-    void Enter(int32 Destination,bool Duel);
+    void Enter(int32 Destination,bool Duel,bool Pursuit=false);
     void UpdateSeats(bool Restart=false);
     void Broadcast();
     apo::Match Sim;
@@ -104,7 +104,7 @@ public:
     // Local recap kept across automatic restarts. Never store another seat's stats.
     int32 ResultWorld=-1, ResultPoints=0, ResultBots=0;
     bool bWonRound=false,bDraw=false;
-    bool bDirector=false,bReady=false,bCockpit=false,bSilent=false,bClean=false,bSnap=true,bMap=false;
+    bool bGarageView=false,bDirector=false,bReady=false,bCockpit=false,bSilent=false,bClean=false,bSnap=true,bMap=false;
     float SendIn=0,LookYaw=0,LookPitch=0,ViewYaw=0,ViewPitch=0,MessageFor=0,Transition=0;
     float ActionTime=0,TrailTime=0,ElapsedSinceFrame=0;
     apo::Match Frame;
@@ -117,7 +117,7 @@ public:
     TWeakObjectPtr<ACameraActor> Camera;
     TWeakObjectPtr<AApogeeFX> Sparks;
     TWeakObjectPtr<UPointLightComponent> Fill;
-    TWeakObjectPtr<AApogeeCraft> Models[4],Parked[4];
+    TWeakObjectPtr<AApogeeCraft> Models[4],Parked[4],Courier;
     int32 Appearance[4]={-1,-1,-1,-1};
     apo::Body Render[4];
     int32 SeenShot[4]={},SeenDeath[4]={};

@@ -74,4 +74,22 @@ int main(){
     for(int n=0;n<38*120;++n)m.step(env);
     assert(a.p.z>8000);
     puts("PASS ascent to orbital transition");
+
+    for(int count:{1,4}){
+        m={};m.world=City;m.chase.active=true;env.wall=1e6f;
+        for(int i=0;i<count;++i){
+            m.ships[i].live=true;
+            m.spawn(i,env,true);
+            m.ships[i].guide=0;
+        }
+        for(int n=0;n<85*120&&!m.chase.outcome;++n)m.step(env);
+        assert(m.chase.outcome==1&&m.chase.leg==2&&m.chase.scan>=9);
+        for(int i=0;i<count;++i)assert(m.ships[i].crashes==0);
+        for(int n=0;n<620;++n)m.step(env);
+        assert(!m.chase.active&&!m.battle&&m.world==City&&m.ships[0].guide<0);
+    }
+    m={};m.world=City;m.chase.active=true;a.live=true;m.spawn(0,env,true);
+    for(int n=0;n<85*120&&!m.chase.outcome;++n)m.step(env);
+    assert(m.chase.outcome==-1);
+    puts("PASS night pursuit, four-seat signal, loss and return to free flight");
 }

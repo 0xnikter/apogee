@@ -131,7 +131,10 @@ void AApogeeHUD::DrawHUD(){
             Box(Left+3,Top+153,51,3,Cyan);
             Text(P->bDirector?TEXT("Meridian     /     City battle"):TEXT("Your host controls travel"),Left+72,Top+140,24,Paper,0,false);
             Button(P->bDirector?121:1,Left,Top+223,Width,70,P->bDirector?TEXT("Play city battle"):TEXT("Resume flight"),true);
-            Button(26,Left,Top+305,Width,62,TEXT("Multiplayer"));
+            if(P->bDirector){
+                Button(128,Left,Top+305,205,62,TEXT("Night chase"));
+                Button(26,Left+215,Top+305,205,62,TEXT("Multiplayer"));
+            }else Button(26,Left,Top+305,Width,62,TEXT("Multiplayer"));
             Button(P->bDirector?104:1,Left,Top+375,Width,58,P->bDirector?TEXT("Start at Cape Canaveral"):TEXT("Fly now"));
             Button(2,Left,Top+441,Width,58,TEXT("Free roam     /     Choose a world"));
             Button(3,Left,Top+507,205,56,TEXT("Choose ship"));
@@ -232,12 +235,13 @@ void AApogeeHUD::DrawHUD(){
                 if(!P->bStream)Button(9,Left,Top+196,Width,56,P->bDirector?TEXT("End LAN match"):TEXT("Leave LAN match"));
             }
             if(P->bDirector){
-                Text(Network?TEXT("START A ROUND"):TEXT("PRACTICE WITH BOTS"),Left,Top+286,17,Cyan,0,false,88);
+                Text(Network?TEXT("START A ROUND"):TEXT("LOCAL FLIGHTS"),Left,Top+286,17,Cyan,0,false,88);
                 Button(121,Left,Top+321,Width,53,TEXT("Meridian skirmish"));
                 Button(123,Left,Top+381,Width,53,TEXT("Orbital skirmish"));
-                Button(120,Left,Top+441,Width,53,TEXT("Caldera skirmish"));
+                Button(120,Left,Top+441,Width,48,TEXT("Caldera skirmish"));
+                Button(128,Left,Top+495,Width,48,TEXT("Night chase"));
             }
-            Button(2,Left,Top+539,Width,56,TEXT("Back to navigation"));
+            Button(2,Left,Top+551,Width,52,TEXT("Back to navigation"));
             const float Panel=W-655;
             Box(Panel,Top+22,586,573,Shade(Ink,.90f));
             Text(Room,Panel+32,Top+52,18,Cyan,0,false,100);
@@ -257,7 +261,7 @@ void AApogeeHUD::DrawHUD(){
             Text(P->Position?FString::Printf(TEXT("Your place in the queue     %d"),P->Position):FString(TEXT("Bots give up their seat when a player joins.")),Panel+32,Top+451,19,Paper);
             Button(8,Panel+30,Top+508,526,56,P->Seat>=0||P->Position?TEXT("Spectate only"):TEXT("Join queue"));
         }
-        Text(Home?TEXT("ENTER    Quick flight"):TEXT("TAB    Close"),Left,H-62,18,Paper);
+        Text(Home?TEXT("ENTER    City battle"):TEXT("TAB    Close"),Left,H-62,18,Paper);
         Text(FString(TEXT("P    "))+P->GraphicsName(),Left+205,H-62,18,Paper);
         Text(P->bSilent?TEXT("V    Unmute"):TEXT("V    Mute"),Left+358,H-62,18,Paper);
         if(P->MessageFor>0)Text(P->Message,X,H-90,22,Cyan,.5);
@@ -298,7 +302,10 @@ void AApogeeHUD::DrawHUD(){
         Cycle(A,B,13,Color,4);
         Text(Label,A,B-43,19,Color,.5);
     };
-    if(!Launch&&!F.battle&&!S.dead){
+    if(F.chase.active&&!S.dead){
+        const auto Lead=apo::NightRun::at(F.chase.along);
+        Pin(Lead+apo::V{0,0,6},TEXT("COURIER    ")+Dist((Lead-S.p).len()),Amber);
+    }else if(!Launch&&!F.battle&&!S.dead){
         if(!AtGoal)Pin(Where,P->PortName(Goal)+TEXT("    ")+Dist(Distance),Cyan);
         if(S.foot&&Sector!=apo::Station)Pin(S.park,TEXT("Parked"),Amber);
     }
@@ -375,7 +382,8 @@ void AApogeeHUD::DrawHUD(){
                 }
             }
         };
-        if(!F.battle)for(int j=0;j<5;j++)if(Big||Goal==j)Mark(P->LocalScene.port(j),P->PortName(j),j==Goal?Cyan:Paper,4,Watch?0:140+j);
+        if(F.chase.active)Mark(apo::NightRun::at(F.chase.along),TEXT("Courier"),Amber,6,0);
+        else if(!F.battle)for(int j=0;j<5;j++)if(Big||Goal==j)Mark(P->LocalScene.port(j),P->PortName(j),j==Goal?Cyan:Paper,4,Watch?0:140+j);
         for(int j=0;j<4;j++)if(j!=Id&&F.ships[j].live&&F.ships[j].dead<=0)Mark(P->Render[j].p,P->Callsign(j),F.battle?Amber:White,5,150+j);
         Line(A-6,B+6,A,B-7,White,2);Line(A,B-7,A+6,B+6,White,2);
         Text(Big?TEXT("M    Close radar"):TEXT("M    Radar"),A,B+R+12,16,Paper,.5);
@@ -418,10 +426,23 @@ void AApogeeHUD::DrawHUD(){
     if(!Watch&&!F.battle&&!Launch&&!S.foot&&S.guide<0&&!AtGoal&&F.elapsed>17&&Goal==F.target(S))
         Main=FString::Printf(TEXT("%d / 5    %s"),1+S.stage%5,*Main);
     if(!P->bMap){
+        if(F.chase.active){
+            const auto& Run=F.chase;
+            const auto Lead=apo::NightRun::at(Run.along);
+            const float Above=Lead.z-S.p.z;
+            const TCHAR* Cue=Above>15?TEXT("Climb"):Above< -15?TEXT("Dive"):TEXT("Follow");
+            Main=FString::Printf(TEXT("%d / 3    %s    %d / 9 s    Link %d%%"),Run.leg+1,Cue,int(Run.scan),FMath::RoundToInt(100*Run.link));
+            Guide=S.guide>=0?TEXT("G   Manual control    /    F   Host ends chase"):TEXT("A D   Steer     E Q   Altitude     G   Assist     F   End");
+            if(S.dead>0)Main=TEXT("Hull lost    /    Rejoining the chase");
+            if(Run.outcome){
+                Main=Run.outcome>0?TEXT("Transmission recovered"):TEXT("Courier lost");
+                Guide=TEXT("Returning to free flight");
+            }
+        }
         const bool TopDeck=P->bCockpit&&!Watch&&!F.battle;
         const float Baseline=TopDeck?28.f:H-129.f;
         const bool Brief=F.elapsed<20||Launch||P->MessageFor>0||AtGoal||Watch||S.dead>0;
-        const bool Hint=S.guide>=0||F.elapsed<16||Launch||AtGoal||S.foot||Watch;
+        const bool Hint=F.chase.active||S.guide>=0||F.elapsed<16||Launch||AtGoal||S.foot||Watch;
         Box(X-272,Baseline,544,Hint?98:45,Shade(Night,.69));
         Text(Main,X,Baseline+7,24,S.dead?Amber:White,.5);
         if(Hint){

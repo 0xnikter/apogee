@@ -15,7 +15,7 @@ inline bool fleet(int sector) {return sector==City||sector==Orbit||sector==Mars;
 inline int frameFor(int sector,int choice){return fleet(sector)?choice:choice%3;}
 inline int airframeClass(int id){return id==3?0:id==4?2:id>=5?1:id;}
 enum Button { Forward=1, Reverse=2, Left=4, Right=8, Rise=16, Dive=32, Boost=64, Brake=128, Shoot=256, Jump=512 };
-enum Action { Interact=1, Reset, LeaveSeat, RequestSeat, Respawn, ToggleBattle, Travel, Fit, Ping, Start, Skip, Refit, Guide };
+enum Action { Interact=1, Reset, LeaveSeat, RequestSeat, Respawn, ToggleBattle, Travel, Fit, Ping, Start, Skip, Refit, Guide, Pursue };
 inline float sat(float x) { return std::clamp(x,0.f,1.f); }
 inline float lag(float x,float y,float k,float dt) { return x+(y-x)*(-std::expm1(-k*dt)); }
 inline float delta(float d) { return std::remainder(d,360.f); }
@@ -96,7 +96,36 @@ struct Space {
     virtual bool blocked(V p,float r) const=0;
 };
 
+// Shared pursuit. A single time base drives the courier on the server and
+// every pilot contributes to the same signal, even as seats change hands.
+struct NightRun {
+    bool active=false;
+    int leg=0, outcome=0;
+    float along=52, link=1, scan=0, resultTime=0;
+    static float channel(float x) {
+        constexpr float Y[]={0,-180,140,-160,110};
+        int k=std::clamp(int(x/900),0,3);
+        return Y[k]+(Y[k+1]-Y[k])*sat((x-k*900)/900.f);
+    }
+    static V at(float x){
+        constexpr float X[]={0,125,228,468,806,989,1266,1525,1860,1960,2120,2360,2720,3060,3375};
+        constexpr float Z[]={53,45,38,27,105,114,55,32,63,51,29,25,120,54,34};
+        int k=0;
+        while(k<13&&x>X[k+1])++k;
+        float a=sat((x-X[k])/(X[k+1]-X[k]));
+        a=a*a*(3-2*a);
+        return {x,channel(x)+11.f*std::sin(x*.012f)+6.f*std::sin(x*.022f),Z[k]+a*(Z[k+1]-Z[k])};
+    }
+    static float lane(int i){return (i==0?0.f:i==1?-11.f:i==2?11.f:-22.f);}
+    void place(Body& s,int i) const {
+        s.p=at(along-52.f-5*i);
+        s.p.y+=lane(i);
+        s.yaw=(at(s.p.x+13)-at(s.p.x)).yaw();
+        s.v=aim(s.yaw)*50.f;
+    }
+};
 struct Match {
+    NightRun chase;
     std::array<Body,capacity> ships{};
     std::array<Input,capacity> keys{};
     int world=Orbit,round=1,winner=-1;
@@ -111,6 +140,7 @@ struct Match {
         if(!reset){s.stage=old.stage;s.score=old.score;}
         s.crashes=old.crashes;s.shots=old.shots;
         s.shield=battle?2.5f:0;
+        if(chase.active){chase.place(s,i);return;}
         if(world==Station){s.foot=true;s.p={float(-i)*1.5f,0,1.4f};return;}
         if(world==Launch) return;
         if(battle){
@@ -299,11 +329,67 @@ struct Match {
         if(s.p.len()>24000) spawn(i,env);
         if(in.down(Shoot)&&!walk&&s.cd==0&&!s.dead) pulse(i,env);
     }
+    void followCourier(const Space& env,float dt){
+        auto& c=chase;
+        if(c.outcome){
+            c.resultTime+=dt;
+            if(c.resultTime>=5){
+                c.active=false;
+                for(auto& s:ships){s.guide=-1;s.thrust=0;}
+            }
+            return;
+        }
+        const float cruise=51+4*std::sin(c.along*.013f)+c.leg*3;
+        c.along+=cruise*dt;
+        const V target=NightRun::at(c.along);
+        bool inRange=false;
+        for(int i=0;i<capacity;i++){
+            auto& s=ships[i];if(!s.live)continue;
+            if(s.dead>0){s.dead-=dt;if(s.dead<=0)spawn(i,env);continue;}
+            Input in=keys[i];in.axes();
+            const bool help=s.guide>=0;
+            const float dx=c.along-s.p.x;
+            const float gas=in.down(Brake)?-1:in.gas;
+            s.fast=in.down(Boost)&&s.power>.01f;
+            s.power=sat(s.power+(s.fast?-.28f:.16f)*dt);
+            const float speed=std::clamp(cruise+(dx-52-5*i)*1.13f+gas*30+(s.fast?30:0),10.f,106.f);
+            V desired=NightRun::at(s.p.x+12);
+            const float trim=help?desired.y:NightRun::channel(s.p.x+19);
+            const float rate=help?4.7f:2.f*(1-std::abs(in.turn));
+            const float across=(trim+NightRun::lane(i)-s.p.y)*rate+in.turn*(s.tune==1?54.f:43.f);
+            const float climb=(help?(desired.z-s.p.z)*4.7f:0)+in.lift*41;
+            s.v={lag(s.v.x,speed,3.8f,dt),lag(s.v.y,std::clamp(across,-48.f,48.f),6,dt),
+                 lag(s.v.z,std::clamp(climb,-41.f,41.f),6,dt)};
+            s.bank=lag(s.bank,-s.v.y*.64f,5,dt);
+            s.yaw=lag(s.yaw,s.v.yaw()*.8f,6,dt);
+            s.pitch=lag(s.pitch,s.v.pitch()*.81f,6,dt);
+            s.p=s.p+s.v*dt;
+            const V diff=target-s.p;
+            if(env.blocked(s.p,2.65f)||s.p.z<env.floor(s.p)+2.f||diff.len()<9.f){
+                damage(i,200,-1);continue;
+            }
+            if(diff.x<9||diff.x>105||std::abs(diff.z)>34||std::abs(diff.y)>54)continue;
+            bool line=true;
+            for(int j=1;j<16&&line;j++)line=!env.blocked(s.p+diff*(j/16.f),.2f);
+            inRange|=line;
+        }
+        if(inRange)c.scan=std::min(9.f,c.scan+dt);
+        c.link=sat(c.link+dt*(inRange?.16f:-.19f));
+        if(c.link<=0)c.outcome=-1;
+        constexpr float end[]={1160,2250,3375};
+        if(c.along>=end[c.leg]){
+            if(c.scan<9)c.outcome=-1;
+            else if(c.leg==2)c.outcome=1;
+            else{++c.leg;c.scan=0;}
+        }
+        if(c.outcome)for(auto& s:ships){s.fast=false;s.v={};s.bank=0;}
+    }
     void step(const Space& env,float dt=tick){
         if(world==Launch&&!countdown)return;
         elapsed+=dt;
         if(intermission>0){intermission=std::max(0.f,intermission-dt);return;}
-        for(int i=0;i<capacity;++i) fly(i,ships[i].bot?autoPilot(i):guidance(i,env),env,dt);
+        if(chase.active)followCourier(env,dt);
+        else for(int i=0;i<capacity;++i) fly(i,ships[i].bot?autoPilot(i):guidance(i,env),env,dt);
         if(world==Launch||world==Station)return;
         for(int i=0;i<capacity;i++)for(int j=i+1;j<capacity;j++){
             auto& a=ships[i];auto& b=ships[j];

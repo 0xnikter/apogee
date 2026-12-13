@@ -19,6 +19,11 @@ void Pack(FArchive& Ar,apo::Match& M){
         Ar<<S.yaw<<S.pitch<<S.bank<<S.parkYaw<<S.hp<<S.power<<S.shield<<S.dead<<S.lastHit<<S.flash
           <<S.guide<<S.model<<S.tint<<S.tune<<S.stage<<S.xp<<S.score<<S.shots<<S.crashes<<S.bot<<S.fast<<S.foot;
     }
+    // Append the optional mission state after the original ship records.
+    if(!Ar.IsLoading()||!Ar.AtEnd()){
+        auto& C=M.chase;Ar<<C.active;
+        if(C.active)Ar<<C.along<<C.leg<<C.link<<C.scan<<C.outcome;
+    }
 }
 }
 void FApogeeScene::Enter(UWorld* World,int32 Destination){
@@ -33,8 +38,8 @@ void FApogeeScene::Enter(UWorld* World,int32 Destination){
         SpaceView->Build(Sector);
     }
 }
-void FApogeeScene::Stream(apo::V P,float Time){
-    if(Planet.IsValid()) Planet->Stream(Cm(P),Time);
+void FApogeeScene::Stream(apo::V P,float Time,float Heading){
+    if(Planet.IsValid()) Planet->Stream(Cm(P),Time,Heading);
     if(SpaceView.IsValid()) SpaceView->Stream(Cm(P),Time);
 }
 apo::V FApogeeScene::port(int I) const {
@@ -75,7 +80,8 @@ void AApogeeMode::BeginPlay(){
     int32 Sector=UGameplayStatics::GetIntOption(OptionsString,TEXT("Sector"),OrbitProbe?apo::Orbit:apo::City);
     bool Battle=UGameplayStatics::GetIntOption(OptionsString,TEXT("Battle"),0)!=0;
     FParse::Value(FCommandLine::Get(),TEXT("Sector="),Sector);
-    Enter(FMath::Clamp(Sector,0,6), Battle||FParse::Param(FCommandLine::Get(),TEXT("Duel")));
+    if(FParse::Param(FCommandLine::Get(),TEXT("NightChase")))Enter(apo::City,false,true);
+    else Enter(FMath::Clamp(Sector,0,6), Battle||FParse::Param(FCommandLine::Get(),TEXT("Duel")));
 }
 void AApogeeMode::PostLogin(APlayerController* NewPlayer){
     Super::PostLogin(NewPlayer);
@@ -95,9 +101,10 @@ void AApogeeMode::Logout(AController* Exiting){
     }
     Super::Logout(Exiting);
 }
-void AApogeeMode::Enter(int32 Destination,bool Duel){
+void AApogeeMode::Enter(int32 Destination,bool Duel,bool Pursuit){
     if(Destination<0||Destination>6)return;
     if(Scene.Sector!=Destination)Scene.Enter(GetWorld(),Destination);
+    Sim.chase={};Sim.chase.active=Pursuit&&Destination==apo::City&&!Duel;
     Sim.world=Destination;Sim.elapsed=0;Sim.intermission=0;Sim.remain=180;Sim.winner=-1;
     Sim.battle=Duel&&Destination!=apo::Launch&&Destination!=apo::Station;
     Sim.countdown=false;Sim.round++;Debt=0;
@@ -132,6 +139,14 @@ void AApogeeMode::Command(AApogeePilot* P,int32 What,int32 Argument){
     }
     if(What==apo::Fit&&Argument>=0&&Argument<196){
         S.model=apo::frameFor(Sim.world,Argument%7); S.tint=(Argument/7)%7; S.tune=Argument/49;
+    }
+    if(What==apo::Pursue&&Id==Director){Enter(apo::City,false,true);return;}
+    if(What==apo::Interact&&Sim.chase.active){
+        if(Id==Director){
+            Sim.chase.active=false;
+            for(auto& Ship:Sim.ships){Ship.guide=-1;Ship.thrust=0;}
+        }
+        return;
     }
     if(What==apo::Interact||What==apo::Ping){
         if(What==apo::Ping&&Sim.world==apo::Orbit&&Id==Director&&!Sim.battle&&S.v.len()<40){

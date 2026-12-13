@@ -12,6 +12,10 @@ Select the ship name or use the arrows in the hangar. Try the [X-wing](https://a
 
 Up to eight pilots fly in each room. Labeled bots fill the field until five ships are flying and give way to new arrivals. Steer into range, hold fire and keep moving. The first to 10 eliminations or the leader after three minutes wins. Human kills earn 20 XP, bots 10 and winning 50. Every 100 XP advances a level. Bot practice works offline after the assets have loaded and awards no account XP. Ships, towers and water are solid in Meridian. Towers block shots. Collisions with the station in orbit or another ship also destroy your hull. A respawn gives two seconds of protection.
 
+## Caldera pit crew
+
+[Inspect the pilot and the droids](https://apogee-sim.vercel.app/?world=dust&crew=1) or choose **Caldera → Explore → Meet the pit crew** near the starting flags. Select **Next** or press **N** to cycle between Ash, Switch, Brass and Mote. **Ride** returns to the hoverbike. **C** switches to the rider’s viewpoint. Mote follows your bike while Switch and Brass stay at the workshop. The mechanics are local scenery. Other players ride in the shared world.
+
 ## Night chase
 
 [Start the browser pursuit](https://apogee-sim.vercel.app/?chase=1) from **Night chase**. Trace the courier through Skyline, Transit Row and Floodgate. Follow the altitude cues using **↑ ↓** or **E Q**. Keep the courier ahead and in view for nine seconds in each district. The stabilizer holds cruise speed. Use **W** to close the gap, **S** to drop back and **A D** to steer around traffic. The closer you fly, the faster the courier goes. A crash costs time and resets the current leg. Losing signal altogether ends the chase.

@@ -391,7 +391,7 @@ export function createBridge({
     ${Object.entries(planets)
       .map(
         ([v, [n]]) =>
-          `<button data-visit="${v}" style="--still:url(assets/${v}-fly.jpg)"><span>${n}</span><small>${{ metro: "Skyline", dust: "Hoverbikes", tide: "Underwater" }[v]}</small></button>`,
+          `<button data-visit="${v}" style="--still:url(assets/${v === "dust" ? "caldera-crew" : v + "-fly"}.jpg)"><span>${n}</span><small>${{ metro: "Skyline", dust: "Hoverbikes", tide: "Underwater" }[v]}</small></button>`,
       )
       .join("")}
     </nav>
@@ -575,7 +575,7 @@ export function createBridge({
       `<div class="cards worlds">${Object.entries(planets)
         .map(
           ([id, [name, tag]]) =>
-            `<button data-world="${id}" style="--bg:url(assets/${id}-fly.jpg)"><span><small>${tag}</small><strong>${name}</strong></span>${ic(ChevronRight)}</button>`,
+            `<button data-world="${id}" style="--bg:url(assets/${id === "dust" ? "caldera-crew" : id + "-fly"}.jpg)"><span><small>${tag}</small><strong>${name}</strong></span>${ic(ChevronRight)}</button>`,
         )
         .join(
           "",
@@ -690,6 +690,7 @@ export function createBridge({
       prepare(surface ? "surface" : "battle");
       sound("jump");
       run = flight({
+        crew: room === "CREW",
         pursuit: room === "CHASE",
         night: room === "CHASE" || room === "NIGHT",
         cityModule,
@@ -845,9 +846,11 @@ export function createBridge({
   else if (params.get("chase") === "1") start("CHASE", "metro");
   else if (Object.hasOwn(planets, params.get("world")))
     start(
-      params.get("world") === "metro" && params.get("night") === "1"
-        ? "NIGHT"
-        : "SURFACE",
+      params.get("world") === "dust" && params.get("crew") === "1"
+        ? "CREW"
+        : params.get("world") === "metro" && params.get("night") === "1"
+          ? "NIGHT"
+          : "SURFACE",
       params.get("world"),
     );
   return {

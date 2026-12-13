@@ -1903,3 +1903,13 @@ body:is([data-view="battle"], [data-view="surface"]) #flight {
  #worldRail span{font-size:1.23vw}
 }
 @media(max-height:550px){#worldRail{display:none}}
+
+#bridge.atShop > :not(#pitCrew){display:none!important}
+#pitCrew{display:flex;align-items:center;gap:12px;position:absolute;left:50%;bottom:8%;transform:translateX(-50%);padding:14px 16px 14px 23px;border:1px solid #fcdfbf4a;background:linear-gradient(120deg,#0e121bea,#111923dd);box-shadow:0 12px 70px #08080b80;border-radius:20px;backdrop-filter:blur(16px);pointer-events:auto}
+#pitCrew div{display:grid;min-width:177px;padding-right:24px}
+#pitCrew strong{font:650 23px Wide}
+#pitCrew small{font:500 11px Mono;color:#fcb589;text-transform:uppercase;letter-spacing:.085em}
+#pitCrew button{padding:0 19px;height:47px;background:#ffffff12;border:1px solid #ffffff25;border-radius:12px;white-space:nowrap;gap:8px;font-size:15px;font-weight:650}
+#pitCrew button svg{width:16px}
+#pitCrew #backBike{color:#16121b;background:#ff8143}
+@media(max-width:580px){#pitCrew{gap:6px;max-width:96vw;padding:9px 10px 9px 12px;bottom:10%}#pitCrew div{padding:0;min-width:120px}#pitCrew small{font-size:9px}#pitCrew strong{font-size:18px}#pitCrew button{padding:0 10px;height:43px;gap:5px;font-size:13px}}

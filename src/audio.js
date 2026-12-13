@@ -269,7 +269,22 @@ export function sound(event, side = 0) {
     if (!side) side = foot * 0.17;
   }
   const { layer, route, t } = voices(side);
-  if (event === "pass") {
+  if (event === "switch") {
+    layer(225, 103, 0.38, 0.12, 0.02, "band", 0.07, 5);
+    layer(609, 936, 0.162, 0.065, 0.09, "triangle");
+    layer(934, 831, 0.22, 0.042, 0.244);
+  } else if (event === "brass") {
+    for (let i = 0; i < 3; i++) {
+      layer(1490, 112, 0.111, 0.14, i * 0.093, "noise", 0.02);
+      layer(214 - i * 21, 67, 0.197, 0.09, i * 0.093, "triangle");
+    }
+    layer(424, 260, 0.4, 0.06, 0.24);
+  } else if (event === "mote") {
+    layer(954, 1336, 0.16, 0.047);
+    layer(1126, 1742, 0.21, 0.046, 0.12);
+    layer(1544, 769, 0.23, 0.034, 0.276);
+    layer(2420, 580, 0.67, 0.044, 0.01, "band");
+  } else if (event === "pass") {
     route.pan.linearRampToValueAtTime(-route.pan.value, t + 1.3);
     layer(950, 55, 1.9, 0.45, 0, "noise");
     layer(192, 37, 1.46, 0.13, 0.03, "triangle");

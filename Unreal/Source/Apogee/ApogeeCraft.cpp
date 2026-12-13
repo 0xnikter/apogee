@@ -1,5 +1,7 @@
 #include "ApogeeCraft.h"
 
+#include <initializer_list>
+
 #include "ApogeeMaterials.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SceneComponent.h"
@@ -390,6 +392,8 @@ namespace ApogeeCraftData
 // coaxial bank can change length without moving its sockets on the hull.
 static void Jet(FCraftMesh& Mesh, const V& Origin, float Radius, int32 Biome)
 {
+    // Keep the annular vanes readable from directly astern, even at boost.
+    if (Biome == Bike) Radius *= .837f;
     const bool bHot = Biome == Launch;
     const bool bWater = Biome == Ocean;
     const V Back(-1,0,0);
@@ -452,6 +456,370 @@ static UMaterialInstanceDynamic* LitSurface(UObject* Owner, UMaterialInterface* 
     if (M) M->SetVectorParameterValue(TEXT("Color"), Color);
     return M;
 }
+
+// Centimetres, relative to the running gear. Separate material batches for
+// woven cloth, hard surfaces, visor and lamps. No per-frame vertex updates.
+struct FCalderaKit
+{
+    enum ELayer { Weave, Alloy, Lens, Lamp, Layers };
+    struct FCourse { V P; double Width, Depth; };
+    FPartSection Layer[Layers];
+    V Origin;
+    explicit FCalderaKit(V P=V::ZeroVector) : Origin(P) {}
+    static C Ink(uint32 RGB)
+    {
+        return C::FromSRGBColor(FColor(uint8(RGB>>16),uint8(RGB>>8),uint8(RGB)));
+    }
+    void Apply(UProceduralMeshComponent* Part, UMaterialInterface* Material, UMaterialInterface* Backup)
+    {
+        constexpr float Metals[]={.04f,.59f,.86f,.13f}, Rough[]={.76f,.315f,.112f,.31f};
+        int32 Index=Part->GetNumSections();
+        for(int32 I=0;I<Layers;++I)
+        {
+            FPartSection& Section=Layer[I];
+            if(Section.Position.IsEmpty()) continue;
+            if(!Material) { FallbackSection(Part,Index,Section,C::White,Backup); continue; }
+            Section.Upload(Part,Index);
+            Part->SetMaterial(Index++,Finish(Part,Material,C::White,Metals[I],Rough[I],
+                I==Lamp?2.75f:I==Lens?.17f:0.f));
+        }
+    }
+
+    // Successive cross-sections may differ in both aspect and centre.
+    // Differentiate the rails so the lighting follows the tailored surface.
+    void Loft(int32 L, C Dye, V BasisX, V BasisY, std::initializer_list<FCourse> Forms, int32 Sides=14)
+    {
+        FPartSection& M=Layer[L];
+        const auto* Rows=Forms.begin();
+        const int32 Count=int32(Forms.size()), Start=M.Position.Num();
+        for(int32 J=0; J<Count; ++J)
+        {
+            for(int32 I=0;I<Sides;++I)
+            {
+                const double T=Circle*I/Sides;
+                const double A=FMath::Cos(T), B=FMath::Sin(T);
+                auto At=[&](int32 K) {return Rows[K].P+BasisX*(A*Rows[K].Width)+BasisY*(B*Rows[K].Depth);};
+                const V P=At(J);
+                const V Sweep=At(FMath::Min(Count-1,J+1))-At(FMath::Max(0,J-1));
+                const V Around=BasisY*(A*Rows[J].Depth)-BasisX*(B*Rows[J].Width);
+                V N=V::CrossProduct(Around,Sweep).GetSafeNormal();
+                if(V::DotProduct(N,P-Rows[J].P)<0) N=-N;
+                const float Patina=L==Alloy||L==Weave?.855f+.145f*float((I*31+J*107+Start)%19)/18.f:1.f;
+                M.Push(P-Origin,N,Dye*Patina,UV(double(I)/Sides,double(J)/(Count-1)));
+            }
+            if(J==0) continue;
+            for(int32 I=0; I<Sides; ++I)
+            {
+                const int32 A=Start+(J-1)*Sides+I, B=Start+(J-1)*Sides+(I+1)%Sides;
+                const V N=M.Normal[A]+M.Normal[A+Sides]+M.Normal[B]+M.Normal[B+Sides];
+                M.Triangle(A,B,A+Sides,N);
+                M.Triangle(B,B+Sides,A+Sides,N);
+            }
+        }
+        const V Top=(Rows[Count-1].P-Rows[0].P).GetSafeNormal();
+        for(int32 End : {0,Count-1})
+        {
+            const V Out=End==0?-Top:Top;
+            const int32 Hub=M.Push(Rows[End].P-Origin,Out,Dye);
+            const int32 Row=Start+End*Sides;
+            for(int32 J=0; J<Sides; ++J)
+                M.Triangle(Hub,Row+J,Row+(J+1)%Sides,Out);
+        }
+    }
+    void Rod(int32 L, C Dye, V A, V B, double R, double R2=-1, int32 Sides=9)
+    {
+        const V D=(B-A).GetSafeNormal();
+        const V BasisX=V::CrossProduct(D,FMath::Abs(D.Z)>.95?V::RightVector:V::UpVector).GetSafeNormal();
+        if(R2<0) R2=R;
+        Loft(L,Dye,BasisX,V::CrossProduct(D,BasisX),{{A,R,R},{B,R2,R2}},Sides);
+    }
+    void Oval(int32 L,C Dye,V P,V R,int32 Sides=14)
+    {
+        const V BasisZ(0,0,R.Z);
+        Loft(L,Dye,V::ForwardVector,V::RightVector,{
+            {P-BasisZ,R.X*.13,R.Y*.13},{P-BasisZ*.82,R.X*.58,R.Y*.58},
+            {P-BasisZ*.49,R.X*.872,R.Y*.872},{P,R.X,R.Y},
+            {P+BasisZ*.49,R.X*.872,R.Y*.872},{P+BasisZ*.82,R.X*.58,R.Y*.58},
+            {P+BasisZ,R.X*.13,R.Y*.13}},Sides);
+    }
+    void Seam(int32 L,C Dye,double R,std::initializer_list<V> Path)
+    {
+        for(auto It=Path.begin()+1; It!=Path.end(); ++It)
+            Rod(L,Dye,*(It-1),*It,R,R,7);
+    }
+
+    const V X=V::ForwardVector, Y=V::RightVector, Z=V::UpVector;
+    const C Hide=Ink(0x342c28), Coal=Ink(0x171e29), Gunmetal=Ink(0x485561), Sand=Ink(0xc6a06b);
+    const C Pearl=Ink(0xe4ddca), Rust=Ink(0xc14d24), Copper=Ink(0xaa643a), Rim=Ink(0x96a7ad);
+    const C Ice=Ink(0x5ef7ff), Amber=Ink(0xff8238), Cloth=Ink(0x616456);
+
+    void Helmet()
+    {
+        const V P(30,0,110);
+        Loft(Alloy,Pearl,X,Y,{
+          {P-Z*15.3+X*3,11.8,11.3},{P-Z*13.8+X*2,16.3,14.4},
+          {P-Z*5.2,18.3,15.8},{P+Z*5.23-X,18.9,16.1},
+          {P+Z*11.7-X,16.6,14.4},{P+Z*16.6-X*1.7,11.4,10.6},
+          {P+Z*19.42-X*2,4.2,4.6}},32);
+        // A raised, curved copper sun shield under a soft, dark rubber seal.
+        Oval(Weave,Coal,P+X*8.9+Z*1.6,V(13.45,16.46,12.76),30);
+        Oval(Lens,Ink(0xb46727),P+X*10.08+Z*1.73,V(13.05,16.15,11.87),32);
+        Oval(Alloy,Gunmetal,P+X*16.46-Z*10.6,V(6.7,9.3,4.3));
+        for(int32 I=-2;I<=2;++I)
+            Rod(Weave,Coal,P+V(22.36,I*1.95,-11.94),P+V(22.83,I*1.95,-9.41),.55);
+        for(int32 S : {-1,1})
+        {
+            const V Out=Y*S;
+            const V Ear=P-X*2.15+Out*14.37;
+            Rod(Weave,Coal,Ear,Ear+Out*3.47,6.86,6.37,20);
+            Rod(Alloy,Copper,Ear+Out*3.45,Ear+Out*4.25,5.91,5.04,20);
+            Rod(Alloy,Gunmetal,Ear+Out*4.25,Ear+Out*4.53,4.57,4.57,18);
+            Rod(Lamp,Ice,Ear+Out*4.54,Ear+Out*4.64,1.33,1.33,14);
+            Seam(Alloy,Rust,1.64,{P+V(-16.42,S*5.,-9),P+V(-18.88,S*5.,2.6),
+                P+V(-16.06,S*5.,11),P+V(-11,S*5.,16.6),P+V(-2,S*4.,19.26),
+                P+V(7,S*4.,17.67),P+V(15,S*5.,12.31)});
+            Seam(Alloy,Coal,1.11,{Ear-X*1.7+Z*4.3,P+V(6,S*13.6,10.73),
+                P+V(15,S*9.36,11.6),P+V(18.9,0,13)});
+            for(int32 I=0;I<3;++I)
+                Rod(Alloy,Coal,P+V(-15,8.34*S,-5+I*2),P+V(-10.2,13*S,-4+I*2),.59);
+        }
+        Oval(Alloy,Coal,P+V(-18.2,0,-1),V(2.62,8.33,3.8));
+        Rod(Lamp,Amber,P+V(-20.62,-5,-.51),P+V(-20.62,5,-.51),.61);
+    }
+    void Chest()
+    {
+        Loft(Weave,Cloth,X,Y,{
+          {V(-22,0,33),14,17},{V(-18,0,44),15.5,17.4},{V(-14,0,49),15,17},
+          {V(-8,0,55),17,20.8},{V(-3,0,62),17.85,22.64},{V(4,0,69),18.1,24.3},
+          {V(11,0,79),17.61,25.9},{V(15,0,86),15.9,24.69},
+          {V(18,0,91),11.35,15.72},{V(23,0,96),9.16,10.94}},22);
+        // Fitted chest plate, cinch belt and pressure collar.
+        Loft(Alloy,Gunmetal,X,Y,{
+          {V(4,0,54),5,12},{V(10,0,62),8,19.77},{V(19,0,72),8.36,20.4},
+          {V(24,0,80),6.89,17.16},{V(25,0,84),4.12,12.7}},18);
+        Loft(Weave,Hide,X,Y,{{V(-21,0,36),16.7,19},{V(-17,0,44),16.6,18}},22);
+        Rod(Weave,Coal,V(17,0,84),V(28,0,102),12.8,11.9,20);
+        for(int32 I=0;I<4;++I)
+            Oval(Weave,I%2?Rust:Ink(0x9e321b),V(13.5+I*3.1,-.82*I,87+I*2.41),
+                 V(19-I*.97,20-I*1.6,5.57),22);
+
+        // A flexible, vented pack nests against a raked spine. Shoulder
+        // yokes wrap under it, leaving clearance behind the helmet.
+        const V Back(-.793,0,.61), Rise(.61,0,.793), Pack(-21.7,0,70.5);
+        Loft(Weave,Coal,Back,Y,{{Pack-Rise*22,5.1,12.3},{Pack-Rise*17,9,16.9},
+            {Pack+Rise*13,8.48,15.44},{Pack+Rise*18,5.9,12.4}},18);
+        const V Cover=Pack+Back*6;
+        Loft(Alloy,Pearl,Back,Y,{{Cover-Rise*16,2.4,8.6},{Cover-Rise*12,4.2,12.5},
+            {Cover+Rise*12,4.4,12.41},{Cover+Rise*16,2.7,9.23}},16);
+        Rod(Alloy,Gunmetal,Cover+Back*3.69-Rise*12,Cover+Back*3.69+Rise*12,4.95,4.13);
+        for(int32 I=-3; I<=3; ++I)
+        {
+            const V Q=Cover+Back*8.15+Rise*(I*2.36);
+            Rod(I>1?Lamp:Alloy,I>1?Ice:Coal,Q-Y*3.58,Q+Y*3.58,.613);
+        }
+        for(int32 S : {-1,1})
+        {
+            const V Out=Y*S;
+            const V Tank=Pack+Out*13.97+Back*2.5;
+            Rod(Alloy,Copper,Tank-Rise*15,Tank+Rise*11,3.83,3.83,14);
+            Rod(Alloy,Coal,Tank+Rise*11,Tank+Rise*13,3.74,2.23);
+            for(double T:{-12.,-7.5,6.4,9.})
+                Rod(Alloy,Rim,Tank+Rise*T,Tank+Rise*(T+1.23),4.04);
+            Seam(Weave,Hide,2.11,{Tank+Rise*8,V(2,S*19,87),V(15,S*19.8,88),
+                 V(24,S*17,81),V(21,S*16,71),V(12,S*16,63),V(-1,S*13,48)});
+            Rod(Alloy,Sand,V(18,S*16,67),V(21,S*16,70.4),2.52);
+            Oval(Weave,Sand,V(-18,S*18.84,40),V(9,4.24,6.39));
+            Rod(Alloy,Coal,V(-21,S*22.87,40),V(-14,S*22.87,40),.94);
+            const V Cap(13,S*26.36,79);
+            Oval(Weave,Coal,Cap,V(13.6,11.7,13));
+            Oval(Alloy,Pearl,Cap+Out*2.9+Z*2,V(12.36,10.48,12.45),20);
+            Oval(Alloy,Rust,Cap+Out*9.67+Z*2,V(8.43,4.39,7.77));
+            Rod(Alloy,Rim,Cap+Out*13.88-Z*.5,Cap+Out*13.88+Z*5.1,.78);
+            for(int32 I=0;I<4;++I)
+                Rod(Weave,Hide,V(-26+I*4.92,12*S,48+I*5.4),V(-15+I*5,18.3*S,46+I*5.5),1.24);
+        }
+        // Filter return on just one side, a cloth knot on the other.
+        Seam(Weave,Coal,1.88,{Pack+Y*14.1+Rise*12,V(-7,21,89),V(7,22,93),V(24,16,96)});
+        Seam(Weave,Rust,2.95,{V(11,-12.2,92),V(-6,-18.5,90),V(-19,-20.4,82),V(-30,-20,74)});
+    }
+
+    void Glove(V P,int32 S,double Scale)
+    {
+        const V Out=Y*S;
+        const V A=X*Scale, B=Out*Scale, U=Z*Scale;
+        Oval(Weave,Coal,P-A*4.8+U*2.2,V(6.62,8.92,5.78)*Scale);
+        for(int32 I=0; I<4; ++I)
+        {
+            const V Knuckle=P+B*((I-1.5)*3.17)+U*(5.07-.37*I);
+            Seam(Weave,Hide,1.62*Scale,{Knuckle-A*4.63,Knuckle+A*2.13,
+                Knuckle+A*4.82-U*2.4,Knuckle+A*4.66-U*5.71,
+                Knuckle+A*2.71-U*8.03,Knuckle-A*.34-U*8.52});
+            Oval(Alloy,I==0?Rust:Gunmetal,Knuckle-A*1.72+U*1.33,V(2.94,1.53,1.33)*Scale,9);
+            Rod(Weave,Coal,Knuckle+A*2.34,Knuckle+A*4.46-U*2.28,1.77*Scale);
+        }
+        Seam(Weave,Coal,2.11*Scale,{P-A*6.37-B*6,P-A*4.84-B*6.38-U*3.4,P+A*.32-B*4-U*4.71});
+        Rod(Alloy,Sand,P-A*6.39-B*5.37+U*7.33,P-A*6.39+B*5.37+U*7.33,.68*Scale);
+    }
+
+    void Limbs()
+    {
+        Oval(Weave,Hide,V(-23,0,32),V(19.2,21.5,14.4),20);
+        for(int32 S:{-1,1})
+        {
+            const V Out=Y*S, Hip(-24,S*13,31), Knee(26,S*39,9), Ankle(-4,S*39,-49);
+            const V Thigh=Knee-Hip, Calf=Ankle-Knee;
+            const V Up=V::CrossProduct(Thigh,Y).GetSafeNormal();
+            const V Side=V::CrossProduct(Up,Thigh).GetSafeNormal();
+            Loft(Weave,Cloth,Side,Up,{{Hip,10,12},{Hip+Thigh*.21,14.72,15.8},
+                {Hip+Thigh*.53,12.84,13.8},{Hip+Thigh*.81,10.69,11.43},{Knee,9,10}});
+            Rod(Weave,Hide,Hip+Thigh*.39,Hip+Thigh*.49,14.5,14.19,16);
+            Rod(Weave,Coal,Knee,Ankle,9.85,7.44,15);
+            Rod(Alloy,Gunmetal,Knee+Calf*.32,Knee+Calf*.76,11.39,8.8,16);
+            Rod(Alloy,Copper,Knee+Calf*.34,Knee+Calf*.39,11.67,11.59,16);
+            Oval(Weave,Coal,Knee,V(12,11,11.5));
+            Oval(Alloy,Pearl,Knee+V(7,2.5*S,.17),V(8.11,9.18,10));
+            Rod(Alloy,Gunmetal,Knee+Out*8.37,Knee+Out*12.01,6.58,5.75,16);
+            Rod(Alloy,Rust,Knee+Out*12.01,Knee+Out*12.67,3.49);
+            const V Toe=Ankle+X*11.83-Z*7.34;
+            Oval(Weave,Hide,Ankle-Z*1.9,V(12,9.65,13.97));
+            Oval(Weave,Coal,Toe,V(18,9.59,9.48));
+            Oval(Alloy,Gunmetal,Toe+X*9.22+Z*.48,V(9.25,9.23,7.83));
+            Rod(Weave,Coal,Ankle-Z*14.97-X*5,Toe+X*12.4-Z*7.74,3.24);
+            for(int32 I=0;I<4;++I)
+            {
+                const V A=Knee+Calf*(.81+.04*I);
+                Rod(Weave,I%2?Coal:Hide,A,A+Calf*.037,9.33);
+            }
+
+            // Fixed hands and feet. The shoulder pauldrons move with the
+            // torso over the top of the sleeves as the pilot banks.
+            const V Shoulder(13,27*S,79), Elbow(31,43*S,45), Palm(86.2,50.3*S,58);
+            const V Upper=Elbow-Shoulder, Lower=Palm-Elbow;
+            Rod(Weave,Cloth,Shoulder,Elbow,10.5,8.38,16);
+            for(int32 I=0;I<5;++I)
+            {
+                const V Q=Shoulder+Upper*(.36+.117*I);
+                Rod(Weave,I==1?Sand:Cloth,Q,Q+Upper*.078,10.87-.34*I,9.83-.31*I,14);
+            }
+            Oval(Weave,Coal,Elbow,V(9.58,9.26,9.66));
+            Oval(Alloy,Gunmetal,Elbow+Out*4.98-Z*2,V(9.4,6.26,8.13));
+            Rod(Weave,Coal,Elbow,Palm-X*3.5,9.51,5.88,16);
+            Rod(Alloy,Pearl,Elbow+Lower*.12,Elbow+Lower*.64,10.36,7.88,18);
+            Rod(Alloy,Copper,Elbow+Lower*.21,Elbow+Lower*.27,10.32,10.03);
+            Rod(Alloy,Coal,Elbow+Lower*.63,Elbow+Lower*.74,8.12,7.7);
+            Rod(Lamp,Ice,Elbow+Lower*.69,Elbow+Lower*.71,8.11,8.05,16);
+            Glove(Palm,S,1.);
+        }
+    }
+    void Hardware(int32 Variant,C Paint)
+    {
+        Loft(Weave,Hide,X,Y,{{V(-36,0,14.4),39,19.5},{V(-37,0,18.42),38.37,21.14},
+            {V(-39,0,21.36),35.7,19.86}},24);
+        for(int32 I=0;I<5;++I)
+            Rod(Weave,Coal,V(-63+I*8,-16,19.84),V(-63+I*8,16,19.84),1.33);
+        const V RollBag(-127,0,50.34);
+        Rod(Weave,Sand,RollBag-Y*32,RollBag+Y*32,14.69,14.69,20);
+        for(int32 S : {-1,1})
+        {
+            const V Out=Y*S;
+            const V Plug=RollBag+Out*32;
+            Rod(Weave,Hide,Plug,Plug+Out*1.14,13.4,11.44,18);
+            Rod(Weave,Sand,Plug+Out*1.14,Plug+Out*2.39,9.78,8.52,18);
+            for(double Width:{15.,25.7})
+            {
+                const V Strap=RollBag+Out*Width;
+                Rod(Weave,Hide,Strap,Strap+Out*3.43,15.15,15.15,18);
+                Seam(Weave,Hide,1.88,{Strap+Out*1.72-X*14.9,Strap+Out*1.72+V(-13,0,-13),
+                    Strap+Out*1.72+V(-3,0,-26)});
+                Rod(Alloy,Copper,Strap-X*15.25,Strap-X*15.25+Out*4.3,1.61);
+            }
+            // Machine-stitched welt along the lumbar rise and a foot guard.
+            Seam(Weave,Sand,.81,{V(1,17*S,17),V(-29,21*S,18),V(-51,22*S,20),
+                 V(-78,25*S,29.3),V(-99,20*S,31.7)});
+            Seam(Alloy,Gunmetal,2.1,{V(-41,24*S,-37),V(-23,46*S,-65),V(14,46*S,-65),V(31,30*S,-37)});
+            for(int32 I=0;I<6;++I)
+                Rod(Alloy,Rim,V(-16+I*5,28*S,-65.94),V(-16+I*5,46*S,-65.94),.87);
+            // Split levers, pivot bearings, insulated throttle lead.
+            const V Pivot(90.8,38.2*S,59);
+            Rod(Alloy,Gunmetal,Pivot-Z*5,Pivot+Z*5,4.35);
+            Rod(Alloy,Rim,Pivot+Z*5,Pivot+Z*5.7,2.21);
+            Seam(Alloy,Copper,1.09,{Pivot,Pivot+X*6+Out*3,Pivot+X*6.92+Out*19.4,
+                Pivot+X*4.31+Out*24.1});
+            Oval(Alloy,Rim,Pivot+X*4.31+Out*24.1,V(1.65,1.65,1.65),8);
+            Seam(Weave,Coal,1.28,{Pivot,V(77,32*S,49),V(69,29*S,38),V(78,23*S,31)});
+            for(int32 I=0;I<4;++I)
+                Rod(Weave,Coal,V(86.2,(58+I)*S,58),V(86.2,(58.62+I)*S,58),3.9);
+
+            const double Width=Variant==1?65.7:Variant==2?87.9:74.3;
+            const double Radius=Variant==1?23.3:Variant==2?33.1:27.1;
+            const V Pod(-272.63,Width*S,-11.3);
+            // Annular vanes frame a recessed hot core. Each vent is hollow,
+            // leaving an unobstructed view down the plume at chase distance.
+            for(int32 J=0;J<24;++J)
+            {
+                const double T=J*Circle/24;
+                const V Rad=Y*FMath::Cos(T)+Z*FMath::Sin(T);
+                const V Edge=Y*FMath::Cos(T+.257)+Z*FMath::Sin(T+.257);
+                const V Bolt=Pod+Rad*(Radius*1.19)-X*1.22;
+                Rod(Alloy,J%3?Gunmetal:Copper,Bolt,Pod+Edge*(Radius*1.19)-X*1.22,2.14);
+                Rod(Alloy,J%4?Gunmetal:Rim,Bolt,Bolt+X*26.44+Rad*3.1,1.59,2.79);
+                if(J%2==0) Rod(Alloy,Rim,Bolt-X*1.94,Bolt-X*3.19,1.11,1.03,7);
+                if(J%4==0) Rod(Lamp,Amber,Bolt+Rad*1.6,Bolt+Rad*1.6+X*6.9,.85);
+            }
+            const V Fin(-178,Width*S,27.2);
+            const V Tip=Fin+V(-55,S*13.8,Variant==1?44.:34.);
+            Loft(Alloy,Gunmetal,X,Y,{{Fin-Z*6,39,7.2},{Fin+Z*5,36,6.6},
+                {Tip+X*8-Z*8,19.17,4.3},{Tip,11.7,2.24}},12);
+            Rod(Alloy,Paint,Fin-X*34,Tip-X*10.79,4.7,2.46);
+            Rod(Lamp,S==1?Ice:Amber,Tip-X*11.18,Tip+X*9.41,1.26);
+            const V Duct(-146,S*(Width-21),27);
+            Seam(Alloy,Copper,2.65,{V(-88,32*S,17),Duct+X*12,Duct+Z*6,Duct-X*46,
+                Duct-X*74-Z*3,Duct-X*91-Z*14+Out*7});
+            Seam(Weave,Coal,2.13,{V(-75,24*S,21),Duct-X*16+Z*3-Out*4,
+                Duct-X*71-Out*4,Duct-X*99-Z*18+Out*5});
+            for(int32 J=0;J<6;++J)
+            {
+                const V Q=Duct+V(-3-7*J,0,5.62-J*.87);
+                Rod(Alloy,J==2?Rust:Rim,Q,Q-X*1.93,3.54);
+            }
+            // Chipped leading edge on the ceramic stabiliser.
+            for(int32 I=0;I<13;++I)
+            {
+                const double T=.08+.0647*I;
+                const V Scuff=(Fin-X*34)*(1-T)+(Tip-X*10.79)*T-X*(4.46-T*2.1);
+                Rod(Alloy,I%3?Rim:Hide,Scuff,Scuff+Out*(.63+I%4)+Z*.39,.27,.11,5);
+            }
+        }
+        Rod(Lamp,Amber,V(-244,-7.7,31.1),V(-244,7.7,31.1),1.36);
+    }
+
+    void Dash()
+    {
+        for(int32 S:{-1,1})
+        {
+            const V Out=Y*S, P(65.2,51.6*S,-35.7);
+            const V Sleeve(47,47.8*S,-46.8);
+            const V Along=V(.853,.19*S,.485).GetSafeNormal();
+            Glove(P,S,1.39);
+            Rod(Weave,Hide,Sleeve-Along*10,Sleeve,10.48,9.98,20);
+            for(int32 I=0;I<5;++I)
+                Rod(Weave,I==1?Rust:Coal,Sleeve-Along*(I*1.77),Sleeve-Along*(I*1.77+.74),10.57+.12*I,10.67+.12*I,20);
+            const V Wrist=Sleeve+V(-5.3,-1.23*S,5.59);
+            Oval(Alloy,Gunmetal,Wrist,V(6.7,7.43,3.82));
+            for(int32 I=-1;I<=1;++I)
+            {
+                const V Q=Wrist+V(I*1.69,0,3.77+I*.4);
+                Rod(Lamp,I<1?Ice:Amber,Q-Out*3.8,Q+Out*(2.71-I*.82),.32);
+            }
+            for(int32 I=0;I<5;++I)
+            {
+                const V Q(69.7+I*1.12,(72-I)*S,-31.1+I*.63);
+                Rod(Alloy,I==2?Copper:Gunmetal,Q,Q+V(2.42,-.33*S,2.74),.38);
+            }
+            Seam(Weave,Coal,.57,{V(58,26*S,-43),V(53,29*S,-42),V(53,30*S,-38),V(57,32*S,-36)});
+        }
+    }
+};
 
 static int32 BodyId(int32 Environment, int32 Variant)
 {
@@ -529,6 +897,28 @@ UProceduralMeshComponent* AApogeeCraft::LoadPart(int32 Id, USceneComponent* Pare
     return Mesh;
 }
 
+void AApogeeCraft::BuildDuneRide()
+{
+    using namespace ApogeeCraftData;
+    // Keep grips, pegs and saddle contacts fixed in chassis coordinates.
+    // The spine and helmet pivot independently above these constraints.
+    const V Hip(-23,0,32), Neck(23,0,94);
+    Rider=AddMesh(Anchor,true);
+    RiderChest=AddMesh(Rider,true);
+    RiderChest->SetRelativeLocation(Hip);
+    RiderHelmet=AddMesh(RiderChest,true);
+    RiderHelmet->SetRelativeLocation(Neck-Hip);
+    FCalderaKit Chassis, Seat, Jacket(Hip), Head(Neck);
+    Chassis.Hardware(Hull,Livery);
+    Chassis.Apply(Body,CraftMaterial,Fallback);
+    Seat.Limbs();
+    Seat.Apply(Rider,CraftMaterial,Fallback);
+    Jacket.Chest();
+    Jacket.Apply(RiderChest,CraftMaterial,Fallback);
+    Head.Helmet();
+    Head.Apply(RiderHelmet,CraftMaterial,Fallback);
+}
+
 void AApogeeCraft::BuildDrives(int32 Id)
 {
     using namespace ApogeeCraftData;
@@ -574,6 +964,8 @@ void AApogeeCraft::ResetParts()
     if (Cockpit) Cockpit->DestroyComponent();
     for (int32 I = Suit.Num() - 1; I >= 0; --I) Suit[I]->DestroyComponent();
     for (auto& Part : Thrusters) Part->DestroyComponent();
+    if (RiderHelmet) RiderHelmet->DestroyComponent();
+    if (RiderChest) RiderChest->DestroyComponent();
     if (Rider) Rider->DestroyComponent();
     if (Body) Body->DestroyComponent();
     Suit.Reset();
@@ -581,6 +973,8 @@ void AApogeeCraft::ResetParts()
     Readout = nullptr;
     Cockpit = nullptr;
     Body = nullptr;
+    RiderHelmet = nullptr;
+    RiderChest = nullptr;
     Rider = nullptr;
     Glow = nullptr;
     LastSpeed = INDEX_NONE;
@@ -612,11 +1006,7 @@ void AApogeeCraft::Configure(int32 Biome, int32 Variant, FLinearColor Paint)
     if (Id != INDEX_NONE)
     {
         Body = LoadPart(Id, Anchor, true);
-        if (Environment == Bike)
-        {
-            Rider = LoadPart(20, Anchor, true);
-            Rider->SetRelativeLocation(V(-34.6,0,27.7));
-        }
+        if (Environment == Bike) BuildDuneRide();
         BuildDrives(Id);
     }
     if (bWalking) BuildWalker();
@@ -666,7 +1056,7 @@ void AApogeeCraft::RefreshVisibility()
     const bool bExternal = bVacant || (!bWalking && !bInside);
     const bool bCanopy = !bWalking && bInside && !bVacant;
     if (Body) Body->SetVisibility(bExternal);
-    if (Rider) Rider->SetVisibility(bExternal && !bVacant);
+    if (Rider) Rider->SetVisibility(bExternal && !bVacant, true);
     if (Cockpit) Cockpit->SetVisibility(bCanopy, true);
     if (!Suit.IsEmpty()) Suit[0]->SetVisibility(bWalking && !bInside && !bVacant, true);
     PanelLight->SetVisibility(bCanopy);
@@ -740,6 +1130,12 @@ void AApogeeCraft::BuildInstruments()
     using namespace ApogeeCraftData;
     const int32 Id = Environment == Bike ? 32 : Environment == Ocean ? 31 : 30;
     Cockpit = LoadPart(Id, Anchor, false);
+    if (Environment==Bike)
+    {
+        FCalderaKit HandControls;
+        HandControls.Dash();
+        HandControls.Apply(Cockpit,CraftMaterial,Fallback);
+    }
     // Seat rake keeps the readout inside a 102-degree horizontal field of view.
     const FRotator Rake(Environment == Bike ? 6.7 : 5.35, 0, 0);
     Cockpit->SetRelativeLocationAndRotation(Eye(), Rake);
@@ -835,13 +1231,21 @@ void AApogeeCraft::UpdateThrust(float DeltaSeconds)
     for (auto& JetMesh : Thrusters)
         JetMesh->SetRelativeScale3D(V(Length,1,1));
     if (Glow && (FlameMaterial || CraftMaterial))
-        Glow->SetScalarParameterValue(TEXT("Emission"), (1.28f + 4.1f*Throttle)*Ripple);
+    {
+        const float Intensity = Environment == Bike ? .81f + 3.2f*Throttle : 1.28f + 4.1f*Throttle;
+        Glow->SetScalarParameterValue(TEXT("Emission"), Intensity*Ripple);
+    }
     const float Power = bLaunch ? 9100.f : Environment == Bike ? 14.f : Environment == Ocean ? 17.f : 49.f;
     DriveLight->SetIntensity(Power * (.145f+.855f*Throttle)*Ripple);
-    if (Rider)
+    if (RiderChest && RiderHelmet)
     {
-        const double Pitch = -1.76 * Throttle + .44 * FMath::Sin(Age*2.39f);
-        Rider->SetRelativeRotation(FRotator(Pitch,0,FMath::Clamp(Roll*.12f,-9.f,9.f)));
+        const float Tuck = -3.64f*Throttle + .46f*FMath::Sin(Age*2.39f);
+        const float Lean = FMath::Clamp(Roll*.129f,-5.2f,5.2f);
+        RiderChest->SetRelativeRotation(FRotator(Tuck,Lean*.36f,Lean));
+        const float Look = FMath::Clamp(Roll*.43f,-21.f,21.f)
+            + (1.f-Throttle)*6.1f*FMath::Sin(Age*1.72f);
+        RiderHelmet->SetRelativeRotation(FRotator(-Tuck*.78f + .69f*FMath::Sin(Age*3.1f),
+                                                   Look,-Lean*1.78f));
     }
 }
 
