@@ -1,3 +1,11 @@
+import {
+  CAPACITY,
+  SLOT,
+  newLive,
+  liveUpdate,
+  liveFrame,
+  previewLive,
+} from "../lib/live.js";
 import { randomInt } from "node:crypto";
 import { deflateRawSync, inflateRawSync } from "node:zlib";
 import { attachDatabasePool } from "@vercel/functions";
@@ -218,6 +226,64 @@ async function step(db, pilot, room, body) {
   return snapshot(game, me.id, me.xp);
 }
 
+const liveOps = [
+  "live_status",
+  "live_join",
+  "live_tick",
+  "live_watch",
+  "live_leave",
+];
+async function event(db, owner, b) {
+  const id = owner.slice(0, 16);
+  const read =
+    "SELECT state FROM apogee.matches WHERE code=$1 AND private AND cardinality(members)=0";
+  if (b.op === "live_join") {
+    await db.query(
+      "INSERT INTO apogee.matches(code,private,members,state) VALUES($1,true,'{}',$2) ON CONFLICT DO NOTHING",
+      [SLOT, pack(newLive(Date.now()))],
+    );
+  } else if (b.op !== "live_leave" && !(b.op === "live_tick" && b.control)) {
+    const {
+      rows: [row],
+    } = await db.query(read, [SLOT]);
+    const g = row ? unpack(row) : newLive(Date.now());
+    if (b.op === "live_status") return previewLive(g, id, Date.now());
+    const spectator = b.op === "live_watch";
+    const member = g.line.find((v) => v.id === id);
+    // Queue and viewer traffic can read a recent committed snapshot. Only
+    // the locked path below can promote a pilot or accept a control.
+    if (
+      !spectator &&
+      member &&
+      member.visit === b.visit &&
+      g.line.indexOf(member) >= CAPACITY &&
+      Date.now() - member.seen < 2100 &&
+      g.line.every((v) => Date.now() - v.seen < ABSENT_MS)
+    )
+      return liveFrame(g, id);
+    if (spectator) {
+      const out = liveUpdate(g, id, b, Date.now());
+      if (out.error) throw new MatchError(out.status, out.error);
+      return out;
+    }
+  }
+  const {
+    rows: [row],
+  } = await db.query(read + " FOR UPDATE", [SLOT]);
+  if (!row) {
+    if (b.op === "live_leave") return { left: true };
+    throw new MatchError(404, "Rejoin the event.");
+  }
+  const g = unpack(row);
+  const out = liveUpdate(g, id, b, Date.now());
+  if (out.error) throw new MatchError(out.status, out.error);
+  await db.query(
+    "UPDATE apogee.matches SET touched=clock_timestamp(), state=$2 WHERE code=$1",
+    [SLOT, pack(g)],
+  );
+  return out;
+}
+
 export default async function match(req, res) {
   const from = req.headers.origin;
   res.setHeader("Cache-Control", "private, no-store");
@@ -254,12 +320,20 @@ export default async function match(req, res) {
       return fail(503, "Rooms unavailable.");
     }
   }
-  if (!["join", "tick", "leave"].includes(b.op))
+  const live = liveOps.includes(b.op);
+  if (
+    live &&
+    !["live_status", "live_watch"].includes(b.op) &&
+    (typeof b.visit !== "string" || !/^[a-f0-9]{24}$/.test(b.visit))
+  )
+    return fail(400, "Invalid visit.");
+  if (!live && !["join", "tick", "leave"].includes(b.op))
     return fail(400, "Invalid operation.");
   if (b.room != null && typeof b.room !== "string")
     return fail(400, "Invalid room code.");
   const room = b.room === "new" ? "new" : (b.room || "").trim().toUpperCase();
   if (
+    !live &&
     !/^[A-Z0-9]{6}$/.test(room) &&
     !(b.op === "join" && (room === "new" || !room))
   )
@@ -275,8 +349,9 @@ export default async function match(req, res) {
     }
     client = await pool.connect();
     await client.query("BEGIN");
-    const result =
-      b.op === "join"
+    const result = live
+      ? await event(client, pilot, b)
+      : b.op === "join"
         ? await enter(client, pilot, room, b, !!b.session)
         : await step(client, pilot, room, b);
     await client.query("COMMIT");

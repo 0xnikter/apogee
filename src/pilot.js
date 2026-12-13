@@ -98,6 +98,7 @@ export function flight(opts) {
     read,
     signal,
   } = opts;
+  const broadcast = !!first?.live;
   const surface = !!planet,
     scene = surface ? new T.Scene() : system.scene,
     camera = system.camera;
@@ -157,7 +158,7 @@ export function flight(opts) {
   entry.classList.remove("pov");
   entry.innerHTML = `
  <div id="vignette"></div>
- <div id="flightTools">${button("flightMenu", Pause, "Flight menu (Esc)")}<div class="flightName">${title}<small id="liveCode">${surface ? craft : practice ? "Practice" : first.private ? "Private · " + first.room : "Open battle"}</small></div></div>
+ <div id="flightTools">${button("flightMenu", Pause, "Flight menu (Esc)")}<div class="flightName">${title}<small id="liveCode">${surface ? craft : broadcast ? "Live arena" : practice ? "Practice" : first.private ? "Private · " + first.room : "Open battle"}</small></div></div>
  <div id="missionTime"><strong id="remaining"></strong><small id="frags"></small></div>
  <div id="deckTools">${!surface && !practice ? '<button id="invites">' + ic(UsersRound) + " Invite</button>" : ""}${button("flightWorld", Orbit, "Navigate (M)")}${button("changeCam", Camera, "Change camera (C)")}${button("film", ScanLine, "Cinema (H)")}</div>
  <div id="gameNote"></div>
@@ -205,6 +206,66 @@ export function flight(opts) {
         escapeRace,
       })
     : null;
+  let lastRole = first?.live?.role,
+    following = null;
+  const watching = () => broadcast && sim?.watching();
+  if (broadcast) {
+    entry.insertAdjacentHTML(
+      "beforeend",
+      `<section id="broadcast" hidden>
+      <div id="queueLabel" role="status"></div>
+      <div class="feedPick">${button("prevFeed", ArrowLeft, "Previous pilot")}<span><small>WATCHING</small><strong id="feedName"></strong></span>${button("nextFeed", ArrowRight, "Next pilot")}</div>
+      <button id="leaveLine">Leave queue</button>
+    </section>`,
+    );
+    call("prevFeed", () => sim.cycle(-1));
+    call("nextFeed", () => sim.cycle(1));
+    call("leaveLine", () =>
+      lastRole === "viewer" ? opts.joinEvent() : lobby(),
+    );
+  }
+  function showLive(snap) {
+    const live = snap.live,
+      readOnly = live.role !== "pilot";
+    if (live.role !== lastRole) {
+      blur();
+      view.reset();
+      bank = 0;
+      lock = null;
+      hurt = hit = 0;
+      if ($("modal").open) close();
+      if (document.body.classList.contains("cinema")) cinema();
+      if (!readOnly) {
+        setThrottle(0.57);
+        announce("You’re flying · Your controls are live", 3.1);
+        sound("ring");
+      } else announce("Round complete · Back in the queue", 2.5);
+      lastRole = live.role;
+    }
+    entry.classList.toggle("watching", readOnly);
+    $("touchNav").hidden = !touch || readOnly;
+    $("broadcast").hidden = !readOnly;
+    put("contactCount", live.active + "/4 · " + live.waiting + " waiting");
+    put("liveCode", readOnly ? "Spectating" : "Live arena");
+    if (readOnly) {
+      put("frags", "LIVE · " + live.active + " / 4 PILOTS");
+      put(
+        "queueLabel",
+        live.position
+          ? "Queue · " + live.position + " of " + live.waiting
+          : live.waiting + " waiting · Watch only",
+      );
+      put("feedName", p.name);
+      put(
+        "leaveLine",
+        live.role === "viewer"
+          ? live.active === 4
+            ? "Join queue"
+            : "Join arena"
+          : "Leave queue",
+      );
+    }
+  }
   const warp = arrival(entry, surface ? 1.52 : 1.04);
   cue(surface ? planet : "arena");
   const hud = instruments($("fx"), $("pings"));
@@ -215,10 +276,10 @@ export function flight(opts) {
   function event(e, s) {
     const me = s.self,
       from = new V(e.x, e.y, e.z),
-      self = e.target === me;
+      self = !!me && e.target === me;
     const player = (id) => s.players.find((q) => q.id === id);
     if (e.type === "pulse") {
-      const source = e.source === me;
+      const source = !!me && e.source === me;
       if (source && p) from.set(p.x, p.y, p.z);
       fx.pulse(from, new V(e.ex, e.ey, e.ez), source, e.target);
       if (self) {
@@ -232,11 +293,11 @@ export function flight(opts) {
       fx.boom(from);
       if (self || !p || from.distanceTo(temp.set(p.x, p.y, p.z)) < 90)
         sound(self ? "hurt" : "burst");
-      if (e.source === me && !self)
+      if (me && e.source === me && !self)
         announce(
           "Eliminated " +
             (player(e.target)?.name || "ship") +
-            (!practice
+            (!practice && !broadcast
               ? player(e.target)?.bot
                 ? "   +10 XP"
                 : "   +20 XP"
@@ -284,6 +345,11 @@ export function flight(opts) {
     modal(
       "Scoreboard",
       table(match.snap) +
+        (broadcast
+          ? "<p>Unranked · " +
+            match.snap.live.waiting +
+            " waiting. The longest-serving pilots rotate out first.</p>"
+          : "") +
         "<p>First to 10 kills or the leader at 3 minutes wins. Fewer deaths break ties.</p>",
     );
   }
@@ -513,6 +579,8 @@ export function flight(opts) {
       down = e.type === "keydown";
     keys[code] = down;
     if (!down || e.repeat) return;
+    if (watching() && ["ArrowLeft", "ArrowRight"].includes(code))
+      sim.cycle(code === "ArrowLeft" ? -1 : 1);
     if (code === "KeyR") toggleMap();
     if (code === "Escape" || code === "KeyP") {
       if (mapOpen) toggleMap();
@@ -605,6 +673,8 @@ export function flight(opts) {
     };
   }
   function controls(dt) {
+    if (watching())
+      return { yaw: 0, pitch: 0, throttle: 0, boost: false, fire: false };
     const has = (...codes) => Number(codes.some((c) => keys[c]));
     if (p?.walker)
       view.turn((has("ArrowRight") - has("ArrowLeft")) * dt * 1.72);
@@ -822,9 +892,14 @@ export function flight(opts) {
         "remaining",
         Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0"),
       );
-      put("frags", p.kills + " / 10 KILLS");
-      put("contactCount", snap.players.filter((v) => !v.bot).length + " live");
+      if (!watching()) put("frags", p.kills + " / 10 KILLS");
+      if (!broadcast)
+        put(
+          "contactCount",
+          snap.players.filter((v) => !v.bot).length + " live",
+        );
       if (practice) put("contactCount", "Scores");
+      if (broadcast) showLive(snap);
       const over = $("report");
       if (snap.restart) {
         if (over.hidden) {
@@ -832,7 +907,7 @@ export function flight(opts) {
           over.innerHTML =
             "<strong>" +
             (champion
-              ? champion === p
+              ? champion.id === snap.self
                 ? "Victory"
                 : escape(champion.name) + " wins"
               : "Draw") +
@@ -849,7 +924,7 @@ export function flight(opts) {
       } else over.hidden = true;
       if (p.respawn)
         msg =
-          (msg || "Ship lost") +
+          (msg || (watching() ? "Respawning" : "Ship lost")) +
           "   /   " +
           Math.max(1, Math.ceil((p.respawn - now) / 1000));
       if (!online) msg = "Reconnecting…";
@@ -879,7 +954,7 @@ export function flight(opts) {
         : "WASD walk · Shift sprint · Space jump · F board";
     else if (surface && p.landed)
       hint = touch ? "Exit to explore on foot" : "F exit · Space take off";
-    if (!surface && inside) hint = "";
+    if ((!surface && inside) || watching()) hint = "";
     put("tutorial", hint);
   }
   function frame(dt, time) {
@@ -926,6 +1001,13 @@ export function flight(opts) {
     } else {
       match = sim.step(input, dt);
       p = match.p;
+      if (broadcast && following !== p.id) {
+        following = p.id;
+        view.reset();
+        bank = 0;
+        lock = null;
+        hurt = hit = 0;
+      }
       players = match.players;
       if (lock && !players.some((q) => q.id === lock)) lock = null;
     }
@@ -985,6 +1067,7 @@ export function flight(opts) {
     },
     stop() {
       destroyed = true;
+      entry.classList.remove("watching");
       sim?.leave();
       roam?.leave();
       if (bars) {

@@ -349,11 +349,57 @@ export function createBridge({
     history.replaceState(null, "", location.pathname);
     display();
   }
+  function eventLobby() {
+    modal(
+      "Live arena",
+      `<div class="passport"><div class="liveBanner"><small>EARTH ORBIT</small><strong id="slots">Connecting…</strong><span id="lineSize"></span></div>
+      <p>Four pilots fly at a time. When it’s full, watch a pilot while you wait. Seats rotate after each round. Bots fill empty seats. Unranked.</p>
+      <button class="primary" id="livePlay">${ic(UsersRound)}<span id="startLive">Join arena</span></button>
+      <button class="option" id="watchOnly" disabled>Watch only ${ic(ChevronRight)}</button></div>`,
+    );
+    on("livePlay", () => start("LIVE"));
+    on("watchOnly", () => start("WATCH"));
+    const el = $("slots");
+    async function refreshLive() {
+      if (!el.isConnected || !dialog.open) return;
+      try {
+        const result = await post("match", { op: "live_status" });
+        if (!el.isConnected) return;
+        const { active, capacity, waiting, role } = result;
+        label("slots", active + " / " + capacity + " pilots");
+        label("lineSize", waiting + " waiting");
+        label(
+          "startLive",
+          role === "pilot"
+            ? "Rejoin flight"
+            : role === "queued"
+              ? "Return to queue"
+              : active === capacity
+                ? "Join queue"
+                : "Join arena",
+        );
+        $("watchOnly").disabled = !active;
+      } catch {
+        if (el.isConnected) el.textContent = "Live status unavailable";
+      }
+      if (el.isConnected) setTimeout(refreshLive, 3000);
+    }
+    refreshLive();
+  }
   function friends() {
     modal(
       "Fly together",
       `<div class="passport"><p>Start a private battle over ${sectors[sector]}. Copy the invite link in flight. Friends can join mid-round.</p><button class="primary" id="host">${ic(UsersRound)} Create room</button><label>Room code<input id="code" maxlength=6 placeholder="6 characters" autocomplete="off" autocapitalize="characters"></label><button class="option" id="enter">Join room ${ic(ArrowRight)}</button><p id="badCode"></p></div>`,
     );
+    if (useRemote()) {
+      $("host").insertAdjacentHTML(
+        "afterend",
+        '<button class="option" id="eventLobby">Live arena · 4 seats ' +
+          ic(ChevronRight) +
+          "</button>",
+      );
+      on("eventLobby", eventLobby);
+    }
     on("host", () => start("new"));
     on("enter", () => {
       const v = $("code").value.toUpperCase().trim();
@@ -377,6 +423,15 @@ export function createBridge({
         )}</div><div id="openRooms"></div><p>Up to 8 pilots. Bots fill open slots. First to 10 kills wins, or lead after 3 minutes.</p>`,
     );
     const box = $("openRooms");
+    if (useRemote()) {
+      box.insertAdjacentHTML(
+        "beforebegin",
+        '<button class="option" id="liveArena">Live arena · Play or watch ' +
+          ic(ChevronRight) +
+          "</button>",
+      );
+      on("liveArena", eventLobby);
+    }
     if (useRemote())
       post("match", { op: "list" })
         .then(({ rooms }) => {
@@ -462,8 +517,12 @@ export function createBridge({
   }
   function inviteFriend(code, copy = false) {
     const url = new URL(location.pathname, location.href);
-    url.searchParams.set("room", code);
-    url.searchParams.set("sector", sector);
+    const broadcast = code === "@LIVE";
+    if (broadcast) url.searchParams.set("live", "1");
+    else {
+      url.searchParams.set("room", code);
+      url.searchParams.set("sector", sector);
+    }
     const link = url.href;
     async function write() {
       try {
@@ -478,8 +537,8 @@ export function createBridge({
     }
     if (copy) return write();
     modal(
-      "Room " + code,
-      `<div class="passport"><p>Share this link. Up to eight pilots can join the same battle.</p><input id="inviteLink" value="${escape(link)}" readonly><button class="primary" id="copyInvite">${ic(Copy)} Copy invite</button></div>`,
+      broadcast ? "Live arena" : "Room " + code,
+      `<div class="passport"><p>${broadcast ? "Share the public event. Friends can fly, queue or watch." : "Share this link. Up to eight pilots can join the same battle."}</p><input id="inviteLink" value="${escape(link)}" readonly><button class="primary" id="copyInvite">${ic(Copy)} Copy invite</button></div>`,
     );
     on("copyInvite", write);
   }
@@ -492,6 +551,12 @@ export function createBridge({
       solo = room === "SOLO" || (!useRemote() && !room),
       surface = !!planet;
     const options = { ...gear, name: callsign(), sector };
+    const live = room === "LIVE" || room === "WATCH";
+    const visit = live
+      ? Array.from(crypto.getRandomValues(new Uint8Array(12)), (v) =>
+          v.toString(16).padStart(2, "0"),
+        ).join("")
+      : null;
     const loading = document.createElement("div");
     loading.id = "loadingFlight";
     loading.innerHTML =
@@ -509,8 +574,13 @@ export function createBridge({
         : practice
           ? practice()
           : await post("match", {
-              op: "join",
-              room: room || undefined,
+              op: live
+                ? room === "LIVE"
+                  ? "live_join"
+                  : "live_watch"
+                : "join",
+              visit,
+              room: live ? undefined : room || undefined,
               ...options,
             });
       if (serial !== stamp) return;
@@ -523,6 +593,8 @@ export function createBridge({
         entry,
         renderer,
         first,
+        visit,
+        joinEvent: () => start("LIVE"),
         practice,
         options,
         planet,
@@ -659,7 +731,8 @@ export function createBridge({
   }
   lobby();
   loadProfile();
-  if (Object.hasOwn(planets, params.get("world")))
+  if (params.get("live") === "1") eventLobby();
+  else if (Object.hasOwn(planets, params.get("world")))
     start("SURFACE", params.get("world"));
   return {
     frame,

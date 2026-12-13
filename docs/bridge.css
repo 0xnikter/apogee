@@ -1565,3 +1565,112 @@ body:is([data-view="battle"], [data-view="surface"]) #flight {
     padding-inline: 8px;
   }
 }
+
+.liveBanner {
+  display: grid;
+  gap: 6px;
+  padding: 24px;
+  border: 1px solid #afccee3b;
+  border-radius: 16px;
+  background:
+    linear-gradient(100deg, #030c1bf0, #0313274a),
+    url(assets/squadron.jpg) center/cover;
+}
+#modal .liveBanner small,
+#queueLabel,
+.feedPick small {
+  font: 500 11px Mono;
+  letter-spacing: 0.1em;
+  color: #8ef2f7;
+}
+#modal .liveBanner strong {
+  font: 550 22px Wide;
+}
+.liveBanner span {
+  font: 13px Mono;
+}
+#broadcast:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+  position: absolute;
+  bottom: max(4vh, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 13px 15px 9px;
+  border-radius: 19px;
+  border: 1px solid #acdbff38;
+  backdrop-filter: blur(18px);
+  background: #051325dc;
+}
+#queueLabel {
+  color: #ffd4aa;
+  text-transform: uppercase;
+}
+.feedPick {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.feedPick span {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 145px;
+}
+.feedPick strong {
+  font: 500 15px Mono;
+}
+#bridge .feedPick button {
+  background: #dceeff15;
+  border: 1px solid #bbdffb47;
+}
+#bridge #leaveLine {
+  height: 31px;
+  color: #ecf4ff;
+  font-size: 12px;
+  border-top: 1px solid #bbdcf528;
+  width: 100%;
+  border-radius: 0;
+}
+#bridge.watching #gas,
+#bridge.watching #touchNav,
+#bridge.watching #tutorial {
+  display: none;
+}
+#bridge.watching #pilots {
+  white-space: nowrap;
+  min-width: max-content;
+}
+@media (max-width: 630px) {
+  #bridge.watching #gauges,
+  #bridge.watching #radarWrap:not(.big) {
+    bottom: calc(6vh + 148px);
+  }
+  #bridge.watching #pilots {
+    font-size: 10px;
+    padding: 0 6px;
+  }
+  #bridge.watching #pilots svg {
+    display: none;
+  }
+  #bridge.watching #missionTime {
+    left: 28%;
+  }
+  #bridge.watching #frags {
+    font-size: 9px;
+  }
+}
+@media (max-height: 500px) {
+  #bridge.watching #broadcast {
+    padding: 7px;
+    gap: 5px;
+  }
+  #bridge.watching #gauges,
+  #bridge.watching #radarWrap:not(.big) {
+    bottom: 4vh;
+  }
+}

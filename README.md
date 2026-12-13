@@ -8,6 +8,14 @@ Pick Kestrel, Vesper or Atlas. Paint the hull and choose a speed, shield or agil
 
 Up to eight pilots fly in each room. Labeled bots fill the field until five ships are flying and give way to new arrivals. Steer into range, hold fire and keep moving. The first to 10 eliminations or the leader after three minutes wins. Human kills earn 20 XP, bots 10 and winning 50. Every 100 XP advances a level. Bot practice works offline after the assets have loaded and awards no account XP. Collisions with the central station or another ship destroy your hull. A respawn gives two seconds of protection.
 
+## Live arena
+
+[Join or watch the public event](https://apogee-sim.vercel.app/?live=1) or choose **Arena → Live arena**. This optional, unranked Earth orbit room gives four humans the controls. Any open slots are filled with bots. **Watch only** lets you follow a pilot without joining the line. Use the arrow buttons or left and right keys to switch pilots. Watchers can join the queue at any time.
+
+When all four seats are taken, **Join queue** shows your position and the number waiting. Keep the tab visible. Pilot controls become available automatically when a seat opens. The server promotes the next pilot on exit or after 14 seconds without a heartbeat. At each new round, pilots with the longest continuous turns move to the back as needed. One account or guest ID has a single position. A new play tab takes over that position. Queue entries and game state use one private, transient event row. Regular matches, ranked XP and free roam are separate.
+
+The browser draws the selected ship from server state. Watchers receive a read-only snapshot and can look around. The game does not provision GPU streams. The queue is capped at 252 waiting entries as a storage guard. This cap is not a measured traffic capacity.
+
 ## Open worlds
 
 Start with **Free roam** or **Worlds**. Pick a [Caldera hoverbike](https://apogee-sim.vercel.app/?world=dust), [Meridian interceptor](https://apogee-sim.vercel.app/?world=metro) or [Pelagos submersible](https://apogee-sim.vercel.app/?world=tide). Each of the three ship slots and the selected paint in the hangar also change your surface vehicle. Terrain streams as you move.

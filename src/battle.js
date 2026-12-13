@@ -2,7 +2,7 @@ import { direction, predict } from "../lib/matchPhysics.js";
 import { credentials, apiURL } from "./network.js";
 const zero = { yaw: 0, pitch: 0, throttle: 0.48, boost: false, fire: false };
 const wrap = (r) => Math.atan2(Math.sin(r), Math.cos(r));
-export function battle({ first, practice, score, fail, post }, onEvent) {
+export function battle({ first, practice, score, fail, post, visit }, onEvent) {
   let snapshot = first,
     control = zero,
     stopped = false,
@@ -15,7 +15,21 @@ export function battle({ first, practice, score, fail, post }, onEvent) {
     botTime = first.clock,
     online = true,
     loss = 0;
-  const findSelf = () => snapshot.players.find((p) => p.id === snapshot.self);
+  let tracked = null;
+  const watching = () => !!snapshot.live && !snapshot.self;
+  const pilots = () => snapshot.players.filter((p) => !p.bot);
+  const findSelf = () =>
+    watching()
+      ? pilots().find((p) => p.id === tracked) || pilots()[0]
+      : snapshot.players.find((p) => p.id === snapshot.self);
+  function cycle(step) {
+    if (!watching()) return;
+    const lineup = pilots();
+    if (!lineup.length) return;
+    const index = lineup.findIndex((p) => p.id === local.id);
+    tracked = lineup[(index + step + lineup.length) % lineup.length].id;
+    local = { ...findSelf() };
+  }
   let yaw = 0,
     pitch = 0,
     span = 0,
@@ -28,9 +42,10 @@ export function battle({ first, practice, score, fail, post }, onEvent) {
       delay = practice ? 0 : now - request;
     latency = delay;
     if (packet.round !== snapshot.round) previousId = 0;
+    const oldRole = snapshot.live?.role;
     snapshot = packet;
     received = now;
-    score(snapshot.xp);
+    if (!snapshot.live) score(snapshot.xp);
     const p = findSelf();
     if (!p) {
       fail("Rejoin the room");
@@ -41,7 +56,30 @@ export function battle({ first, practice, score, fail, post }, onEvent) {
       previousId = event.id;
       if (snapshot.clock - event.t < 980) onEvent(event, snapshot);
     }
-    if (practice || p.respawn || local.respawn || snapshot.restart) {
+    if (watching()) {
+      tracked = p.id;
+      if (
+        p.id !== local.id ||
+        p.respawn ||
+        local.respawn ||
+        snapshot.restart ||
+        oldRole === "pilot"
+      )
+        local = { ...p };
+      else {
+        const { x, y, z, yaw, pitch } = local;
+        local = { ...p, x, y, z, yaw, pitch };
+      }
+      correction = null;
+      return;
+    }
+    if (
+      practice ||
+      oldRole !== snapshot.live?.role ||
+      p.respawn ||
+      local.respawn ||
+      snapshot.restart
+    ) {
       local = { ...p };
       correction = null;
     } else {
@@ -99,7 +137,14 @@ export function battle({ first, practice, score, fail, post }, onEvent) {
     try {
       const packet = await post(
         "match",
-        { op: "tick", room: first.room, control: sent },
+        first.live
+          ? {
+              op: first.live.role === "viewer" ? "live_watch" : "live_tick",
+              visit,
+              round: snapshot.round,
+              control: watching() ? undefined : sent,
+            }
+          : { op: "tick", room: first.room, control: sent },
         3600,
       );
       if (stopped) return;
@@ -117,7 +162,11 @@ export function battle({ first, practice, score, fail, post }, onEvent) {
     if (!stopped)
       timer = setTimeout(
         tick,
-        Math.max(20, (online ? 190 : 650) - (performance.now() - request)),
+        Math.max(
+          20,
+          (online ? (watching() ? 415 : 190) : 650) -
+            (performance.now() - request),
+        ),
       );
   }
   if (!practice) timer = setTimeout(tick, 75);
@@ -135,7 +184,7 @@ export function battle({ first, practice, score, fail, post }, onEvent) {
         practice({ ...input, fire: input.fire || pulse }, Math.floor(botTime)),
       );
       pulse = false;
-    } else if (!snapshot.restart) {
+    } else if (!snapshot.restart && !watching()) {
       predict(local, input, dt);
       if (correction) {
         const a = 1 - Math.exp(-dt * 6);
@@ -148,6 +197,20 @@ export function battle({ first, practice, score, fail, post }, onEvent) {
     const lead = practice
       ? 0
       : Math.min(0.36, (performance.now() - received + latency * 0.44) / 1000);
+    if (watching() && !local.respawn && !snapshot.restart) {
+      const target = findSelf(),
+        dir = direction(target);
+      const alpha = 1 - Math.exp(-dt * 9);
+      const t = Math.min(
+        0.57,
+        (performance.now() - received + latency * 0.4) * 0.001,
+      );
+      for (const k of ["x", "y", "z"])
+        local[k] += (target[k] + dir[k] * target.speed * t - local[k]) * alpha;
+      local.yaw += wrap(target.yaw + target.yawRate * t - local.yaw) * alpha;
+      local.pitch +=
+        (target.pitch + target.pitchRate * t - local.pitch) * alpha;
+    }
     const display =
       practice && !snapshot.restart
         ? predict(
@@ -177,8 +240,10 @@ export function battle({ first, practice, score, fail, post }, onEvent) {
     };
   }
   function leave() {
-    if (!stopped && !practice) {
-      const body = { op: "leave", room: first.room };
+    if (!stopped && !practice && first.live?.role !== "viewer") {
+      const body = first.live
+        ? { op: "live_leave", visit }
+        : { op: "leave", room: first.room };
       if (
         !navigator.sendBeacon?.(
           apiURL("match"),
@@ -192,6 +257,8 @@ export function battle({ first, practice, score, fail, post }, onEvent) {
   }
   return {
     step,
+    cycle,
+    watching,
     leave,
     tap() {
       pulse = true;
