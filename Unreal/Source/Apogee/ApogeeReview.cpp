@@ -1,0 +1,158 @@
+#include "ApogeeGame.h"
+#if !UE_BUILD_SHIPPING
+#include "UnrealClient.h"
+#include "TimerManager.h"
+#include "Misc/Paths.h"
+#include "HAL/FileManager.h"
+#include "Misc/CommandLine.h"
+#include "Engine/World.h"
+#if WITH_EDITOR
+#include "ShaderCompiler.h"
+#endif
+
+// Opt-in review run used on the real game viewport. Never changes public sessions.
+void AApogeePilot::Review(float Dt){
+    static const bool Check=FParse::Param(FCommandLine::Get(),TEXT("ApogeeProbe"));
+    if(Check&&GetNetMode()==NM_Standalone&&Seat>=0){
+        auto* StageMode=GetWorld()->GetAuthGameMode<AApogeeMode>();
+        if(!StageMode)return;
+        auto& Flight=StageMode->Sim;
+        auto& Craft=Flight.ships[Seat];
+        ReviewTime+=Dt;
+        if(ReviewStep==0){
+            Menu(0);ServerAction(apo::Guide,0);ReviewStep=1;ReviewTime=0;
+        }else if(ReviewStep==1&&ReviewTime>1&&Craft.guide<0){
+            UE_LOG(LogTemp,Display,TEXT("APOGEE PROBE orbit approach %.2fm hp %.1f"),(Craft.p-LocalScene.port(0)).len(),Craft.hp);
+            ServerAction(apo::Ping,0);ReviewStep=2;ReviewTime=0;
+        }else if(ReviewStep==2&&ReviewTime>1){
+            UE_LOG(LogTemp,Display,TEXT("APOGEE PROBE ISS sector %d"),Flight.world);
+            Handle(100);ReviewStep=3;ReviewTime=0;
+        }else if(ReviewStep==3&&ReviewTime>1){
+            ServerAction(apo::Interact,0);const int Walking=Craft.foot?1:0;
+            ServerAction(apo::Interact,0);
+            UE_LOG(LogTemp,Display,TEXT("APOGEE PROBE walking %d back aboard %d"),Walking,int(!Craft.foot));
+            Handle(25);ReviewStep=4;ReviewTime=0;
+        }else if(ReviewStep==4&&ReviewTime>1){
+            const auto Dir=FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()/TEXT("Review"));
+            IFileManager::Get().MakeDirectory(*Dir,true);
+            FScreenshotRequest::RequestScreenshot(Dir/TEXT("Map.png"),false,false,false);
+            ReviewStep=5;ReviewTime=0;
+        }else if(ReviewStep==5&&ReviewTime>.4f){
+            Handle(141);ReviewStep=6;ReviewTime=0;
+        }else if(ReviewStep==6&&ReviewTime>1&&Craft.guide<0){
+            ServerAction(apo::Interact,0);
+            UE_LOG(LogTemp,Display,TEXT("APOGEE PROBE ground distance %.2fm stage %d hp %.1f"),(Craft.p-LocalScene.port(1)).len(),Craft.stage,Craft.hp);
+            Handle(123);ReviewStep=7;ReviewTime=0;
+        }else if(ReviewStep==7&&ReviewTime>2){
+            UE_LOG(LogTemp,Display,TEXT("APOGEE PROBE battle %d bots %d"),int(Flight.battle),int(Flight.ships[1].bot)+int(Flight.ships[2].bot)+int(Flight.ships[3].bot));
+            FPlatformMisc::RequestExit(false);
+        }
+        if(ReviewTime>44){
+            UE_LOG(LogTemp,Error,TEXT("APOGEE PROBE timed out at %d"),ReviewStep);
+            FPlatformMisc::RequestExit(false);
+        }
+        return;
+    }
+    static const bool Film=FParse::Param(FCommandLine::Get(),TEXT("ApogeeFilm"));
+    if(Film&&GetNetMode()==NM_Standalone){
+        if(FScreenshotRequest::IsScreenshotRequested())return;
+        auto* StageMode=GetWorld()->GetAuthGameMode<AApogeeMode>();
+        if(!StageMode||Seat<0)return;
+        // A camera rehearsal for recording. Only pilot inputs drive movement.
+        constexpr int Lead=72,Roll=76;
+        constexpr int Locations[]={4,4,3,3,5,0,0,1,2,6,3};
+        const int Clip=ReviewStep/(Lead+Roll);
+        const int Time=ReviewStep%(Lead+Roll);
+        if(Clip>=int(UE_ARRAY_COUNT(Locations))){FPlatformMisc::RequestExit(false);return;}
+        if(!Time){
+            UE_LOG(LogTemp,Display,TEXT("APOGEE film shot %d"),Clip);
+            Menu(0);bClean=true;LookPitch=LookYaw=0;bSnap=true;
+            StageMode->Enter(Locations[Clip],false);
+            StageMode->Sim.countdown=true;
+            if(Clip==0) StageMode->Sim.elapsed=2;
+            if(Clip==1) StageMode->Sim.elapsed=9;
+            if(Clip==2) StageMode->Sim.ships[Seat].p={470,-143,60};
+            if(Clip==7) StageMode->Sim.ships[Seat].p.z+=25;
+            if(Clip==8) StageMode->Sim.ships[Seat].p.z+=15;
+            bCockpit=Clip==3||Clip==4||Clip==6;
+        }
+        // Keep simulated controls isolated from a live session.
+        const float Progress=FMath::Clamp(float(Time-Lead)/Roll,0.f,1.f);
+        bCockpit=Clip==3||Clip==4||Clip==6;
+        if(Clip==0){LookYaw=-4+15*Progress;}
+        if(Clip==1){LookYaw=-48+25*Progress;LookPitch=-18-12*Progress;}
+        if(Clip==2){LookYaw=-6+6*Progress;LookPitch=3;}
+        if(Clip==3){LookYaw=-23+41*Progress;LookPitch=6*Progress;}
+        if(Clip==4){LookYaw=14-24*Progress;}
+        if(Clip==5){LookYaw=-18+28*Progress;LookPitch=-4;}
+        if(Clip==6){LookYaw=12-20*Progress;}
+        if(Clip==7){LookYaw=-19+29*Progress;LookPitch=10;}
+        if(Clip==8){LookYaw=15-33*Progress;LookPitch=2;}
+        if(Clip==9){LookYaw=-30+48*Progress;}
+        if(Clip==10){LookYaw=-8+15*Progress;LookPitch=-5;}
+        static constexpr float Throttle[]={0,0,.49f,.65f,.73f,1,1,.97f,.88f,.95f,.6f};
+        StageMode->Sim.keys[Seat]={0,0,0,Throttle[Clip]};
+        if(Time>=Lead){
+            const FString Dir=FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()/TEXT("Reel"));
+            IFileManager::Get().MakeDirectory(*Dir,true);
+            const int Number=Roll*Clip+Time-Lead;
+            FScreenshotRequest::RequestScreenshot(Dir/FString::Printf(TEXT("F%04d.png"),Number),false,false,false);
+        }
+        ++ReviewStep;
+        return;
+    }
+    static const bool Verify=FParse::Param(FCommandLine::Get(),TEXT("ApogeeTour"));
+    static const bool Inspect=FParse::Param(FCommandLine::Get(),TEXT("OneShot"));
+    static const bool WatchTest=FParse::Param(FCommandLine::Get(),TEXT("QueueProbe"));
+    if(WatchTest){
+        ReviewTime+=Dt;
+        if(!ReviewStep&&Seat>=0&&Waiting>=1&&ReviewTime>6){
+            ServerAction(apo::LeaveSeat,0);++ReviewStep;
+            UE_LOG(LogTemp,Display,TEXT("APOGEE test seat released"));
+        }
+    }
+    if((!Verify&&!Inspect)||GetNetMode()!=NM_Standalone)return;
+    if(FScreenshotRequest::IsScreenshotRequested())return;
+#if WITH_EDITOR
+    if(GShaderCompilingManager&&GShaderCompilingManager->GetNumRemainingJobs()>0)return;
+#endif
+    ReviewTime+=Dt;
+    if(ReviewTime<(ReviewStep==0?3.5f:1.55f))return;
+    static const TCHAR* Views[]={TEXT("Hangar"),TEXT("Orbit"),TEXT("Cockpit"),TEXT("Launchpad"),TEXT("Ascent"),
+        TEXT("Station"),TEXT("Caldera"),TEXT("Bike"),TEXT("Meridian"),TEXT("Pelagos"),TEXT("Mars"),TEXT("Battle"),TEXT("Navigation")};
+    const int Count=Inspect?1:int(UE_ARRAY_COUNT(Views));
+    if(ReviewStep>=Count){
+        UE_LOG(LogTemp,Display,TEXT("APOGEE review complete"));
+        FPlatformMisc::RequestExit(false);
+        return;
+    }
+    const FString Root=FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()/TEXT("Review"));
+    IFileManager::Get().MakeDirectory(*Root,true);
+    const FString Name=Inspect?FString::Printf(TEXT("Sector%d.png"),Frame.world):FString(Views[ReviewStep])+TEXT(".png");
+    FScreenshotRequest::RequestScreenshot(Root/Name,false,false,false);
+    UE_LOG(LogTemp,Display,TEXT("APOGEE capture %s at %.1f fps"),*Name,1/FMath::Max(.001f,Dt));
+    ++ReviewStep;
+    ReviewTime=0;
+    if(Inspect)return;
+    // Defer changes one rendered frame so the screenshot records the requested state.
+    FTimerDelegate Next;
+    Next.BindWeakLambda(this,[this](){
+        switch(ReviewStep){
+            case 1: Handle(1);break;
+            case 2: Handle(24);break;
+            case 3: Handle(104);break;
+            case 4: Handle(20);ReviewTime=-5.5f;break;
+            case 5: Handle(105);break;
+            case 6: Handle(100);break;
+            case 7: Handle(24);break;
+            case 8: Handle(101);break;
+            case 9: Handle(102);break;
+            case 10: Handle(106);break;
+            case 11: Handle(123);break;
+            case 12: Handle(2);break;
+            default:break;
+        }
+    });
+    FTimerHandle Pending;GetWorldTimerManager().SetTimer(Pending,Next,.23f,false);
+}
+#endif

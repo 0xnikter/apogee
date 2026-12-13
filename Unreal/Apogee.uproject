@@ -1,0 +1,13 @@
+{
+  "FileVersion": 3,
+  "EngineAssociation": "5.9",
+  "Category": "Games",
+  "Description": "APOGEE | A shared spaceflight adventure",
+  "Modules": [{"Name":"Apogee","Type":"Runtime","LoadingPhase":"Default"}],
+  "Plugins": [
+    {"Name":"ProceduralMeshComponent","Enabled":true},
+    {"Name":"PixelStreaming2","Enabled":true,"PlatformAllowList":["Mac","Win64","Linux"]},
+    {"Name":"PythonScriptPlugin","Enabled":true,"TargetAllowList":["Editor"]},
+    {"Name":"EditorScriptingUtilities","Enabled":true,"TargetAllowList":["Editor"]}
+  ]
+}

@@ -2,6 +2,10 @@
 
 A browser spaceflight game in English, built with Three.js, WebGL 2 and Web Audio. [Play on GitHub Pages](https://0xnikter.github.io/apogee/) or [open the Vercel build](https://apogee-sim.vercel.app/).
 
+## Unreal Engine edition
+
+[Build the Apple Silicon game](Unreal/README.md) with Unreal Engine 5.9. The native edition includes a four-seat listen server, spectator queue, station interior, planetary exploration, launch vehicles and a local Pixel Streaming experiment. It has a separate multiplayer session from the browser game.
+
 ## Play now
 
 Pick Kestrel, Vesper or Atlas. Paint the hull and choose a speed, shield or agility upgrade. **Play online** joins an open battle. Click the arena name for Earth orbit, Mars frontier or Lunar eclipse. If someone is already playing, the arena picker lists public rooms with the number of human pilots. **Friends → Create room** opens a private match and a link for friends. Guests can start instantly. **Sign in → Create a pilot** saves online XP and equipment across browsers. There is no email recovery.

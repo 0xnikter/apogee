@@ -1,0 +1,15 @@
+Binaries/
+Intermediate/
+.vs/
+.vscode/
+*.xcworkspace
+*.xcodeproj
+*.sln
+DerivedDataCache/
+Saved/
+Builds/
+*.DS_Store
+__pycache__/
+Content/Apogee/
+SourceMedia/Starfire.wav
+Release/
