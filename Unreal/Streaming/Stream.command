@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.volta/bin"
-if ! command -v node > /dev/null || ! command -v npm > /dev/null || ! node -e 'process.exit(Number(process.versions.node.split(".")[0]) < 20)'; then
+if ! command -v node > /dev/null || ! command -v npm > /dev/null || ! node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 20 ? 0 : 1)'; then
   echo 'Install Node.js 20 or later with npm, then reopen this launcher.'
   exit 1
 fi
