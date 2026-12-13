@@ -20,4 +20,4 @@ Earth day, night and clouds, Moon, Mars and Milky Way by [Solar System Scope](ht
 
 Cape Canaveral uses cropped mosaics of aerial imagery from USGS The National Map, USGSImageryOnly including NAIP. [Imagery source](https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer).
 
-Spacecraft, rider, suits, station modules, orbital landmarks and settlements are original procedural models. The vehicle exporter uses the original Apogee web project's Three.js meshes. Unreal Engine is a trademark of Epic Games, Inc.
+Spacecraft, rider, suits, station modules, orbital landmarks and settlements are original procedural models. The Kestrel exterior was modelled in Blender 4.5 with a Python script. The other vehicles use original Three.js meshes from the Apogee web project. Unreal Engine is a trademark of Epic Games, Inc.

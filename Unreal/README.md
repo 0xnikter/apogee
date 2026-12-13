@@ -4,6 +4,10 @@ A native C++ spaceflight game for Apple Silicon. Fly a rocket from the Florida c
 
 ![Orbit with the station and Helix Citadel](Frames/Orbit.jpg)
 
+## Meridian in one take
+
+Select **Choose a destination → Meridian**. In the hangar (**B**), choose **Kestrel**. Press **H** for a clean view and **L** to centre the camera. From the starting pad, hold **W** with no climb input to skim between the buoys and under the train. Press **Space** to brake. For a higher route, press **G** from the pad and the flight computer will climb above the lower bridge and stop near Prism Pier.
+
 ## First flight
 
 1. Open the Mac application. Select **Start at Cape Canaveral**, then **Space** to start the countdown. Use **B** before ignition to change rockets.
@@ -76,17 +80,29 @@ Run `./Play.command` in this directory. The script builds the editor module, con
 | `./Play.command host` | Start a listen server in orbital skirmish |
 | `./Play.command join 192.168.1.23` | Join a host by LAN address |
 | `./Play.command package` | Package an Apple Silicon Shipping build into Release/Mac |
+| `./Play.command -Fly -Sector=1 -HarborProbe -nullrhi` | Check the bridge, tower and all four assisted approaches in the engine log |
+| `./Play.command -Fly -Sector=1 -HarborFlight -benchmark -fps=30 -ResX=1600 -ResY=900` | Record a single pass under the train to Saved/Meridian |
 | `./Play.command -ApogeeTour` | Record a screenshot pass in Saved/Review |
 | `./Play.command -ApogeeFilm -benchmark -fps=30 -ResX=1600 -ResY=900` | Render the 836-frame camera rehearsal to Saved/Reel |
 
 The Entry map is intentionally empty in edit mode. **Play** creates the active sector, vehicles, lights, atmosphere and cockpit. The cameras, events and all 3D geometry are controlled at runtime.
+
+## Editing Kestrel
+
+![Kestrel courier in Blender](Frames/Kestrel.jpg)
+
+The installed game loads the baked geometry. The editable exterior in [Kestrel.blend](SourceMedia/Kestrel.blend) uses metres and points towards +X. Materials marked with the custom property `livery` receive the hangar colour in Unreal. The four engine sockets live in the scene property `drive_centres` as x, y, z, radius groups.
+
+To edit the exterior, open the blend in Blender 4.5, save your changes and run `python3 -I Tools/BakeKestrel.py` from this folder in a Python 3.11 environment with `bpy==4.5.17`. The exporter evaluates the modifiers and replaces only the first craft in `Content/Craft/Apogee.apcraft`. Relaunch a development game or rebuild the package. The exporter expects mesh objects with Principled BSDF materials.
+
+`Tools/Kestrel.py` regenerates the source scene from scratch and overwrites the blend and the baked hull. Keep a copy of hand edits before running it.
 
 ## Extending the game
 
 * `Source/Apogee/Flight.h` contains the fixed-step simulation, handling, contact response, guidance, scoring, bot behavior and pilot queue. Physics uses metres and seconds. Rendering converts to Unreal centimetres.
 * `ApogeeGame` handles admission, the authoritative simulation, server actions and network snapshots. `ApogeePilot` manages local input, camera, audio and interpolation. `ApogeeHUD` draws the English interface.
 * `ApogeeWorld` builds nearby terrain, landmarks, ports, water and moving traffic. `ApogeeOrbit` owns the launch complex, orbital landmarks and station interior.
-* `ApogeeCraft` reads the included binary geometry library. To regenerate it, run `node Tools/ExportCraft.mjs /path/to/apogee` against the web repository with its npm dependencies installed. No JavaScript runs in the native game.
+* `ApogeeCraft` reads the included binary geometry library. To regenerate it, run `node Tools/ExportCraft.mjs /path/to/apogee` against the web repository with its npm dependencies installed. Then run `python3 -I Tools/BakeKestrel.py` to restore the Blender hull. No JavaScript runs in the native game.
 * `Tools/Import.py` builds material graphs with Unreal's editor API. Edit those definitions before reimporting, since reimport replaces the generated graphs. `Tools/Score.py` recreates original sound effects with NumPy and SciPy.
 * `Tests/Flight.cpp` and `Tests/Assist.cpp` can be compiled with clang++ -std=c++20. `Tests/Network.py` launches a Development listen server and four clients on loopback. `-ApogeeProbe -benchmark -fps=30` runs an engine-level test through orbit, docking, walking, assisted travel and a match.
 

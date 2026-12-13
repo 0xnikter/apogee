@@ -12,6 +12,32 @@
 
 // Opt-in review run used on the real game viewport. Never changes public sessions.
 void AApogeePilot::Review(float Dt){
+    // Exercise the real procedural colliders without rendering or moving a
+    // player's pawn. All four approach lines must clear the lower viaduct.
+    static const bool Harbor=FParse::Param(FCommandLine::Get(),TEXT("HarborProbe"));
+    if(Harbor&&GetNetMode()==NM_Standalone&&Seat>=0&&!ReviewStep){
+        ++ReviewStep;
+        const float R=apo::radius(apo::City);
+        const bool Deck=LocalScene.blocked({118,-23.6f,22},R);
+        const bool Under=LocalScene.blocked({118,-23.6f,12},R);
+        const bool Facade=LocalScene.blocked({54,-69.35f,22},R);
+        bool Pass=Frame.world==apo::City&&Deck&&!Under&&Facade;
+        UE_LOG(LogTemp,Display,TEXT("HARBOR CHECK viaduct=%d clear=%d tower=%d"),int(Deck),int(!Under),int(Facade));
+        for(int Pilot=0;Pilot<4;++Pilot){
+            apo::Match Test;
+            Test.world=apo::City;
+            auto& Ship=Test.ships[Pilot]; Ship.live=true;
+            Test.spawn(Pilot,LocalScene,true);
+            Ship.guide=1;
+            for(int Step=0;Step<4200&&Ship.guide>=0;++Step)Test.step(LocalScene);
+            const float Distance=(Ship.p-LocalScene.port(1)).len();
+            Pass=Pass&&Ship.hp>=99.99f&&Ship.crashes==0&&Distance<Test.range()&&Ship.v.len()<4;
+            UE_LOG(LogTemp,Display,TEXT("HARBOR CHECK seat=%d distance=%.1fm hp=%.1f crashes=%d"),Pilot,Distance,Ship.hp,Ship.crashes);
+        }
+        UE_LOG(LogTemp,Display,TEXT("HARBOR CHECK result=%s"),Pass?TEXT("PASS"):TEXT("FAIL"));
+        FPlatformMisc::RequestExit(false);
+        return;
+    }
     static const bool Check=FParse::Param(FCommandLine::Get(),TEXT("ApogeeProbe"));
     if(Check&&GetNetMode()==NM_Standalone&&Seat>=0){
         auto* StageMode=GetWorld()->GetAuthGameMode<AApogeeMode>();
@@ -50,6 +76,35 @@ void AApogeePilot::Review(float Dt){
         if(ReviewTime>44){
             UE_LOG(LogTemp,Error,TEXT("APOGEE PROBE timed out at %d"),ReviewStep);
             FPlatformMisc::RequestExit(false);
+        }
+        return;
+    }
+    // One uninterrupted flight with normal thrust, clearance and contact
+    // handling. Capture only in a local development run at 30 fixed fps.
+    static const bool HarborFlight=FParse::Param(FCommandLine::Get(),TEXT("HarborFlight"));
+    if(HarborFlight&&GetNetMode()==NM_Standalone&&Seat>=0){
+        auto* StageMode=GetWorld()->GetAuthGameMode<AApogeeMode>();
+        if(!StageMode||FScreenshotRequest::IsScreenshotRequested())return;
+        if(!ReviewStep){
+            Menu(0);bClean=true;LookPitch=-11;LookYaw=-44;bSnap=true;
+            StageMode->Enter(apo::City,false);
+            StageMode->Sim.ships[Seat].model=0;
+        }
+        const int F=ReviewStep++-55;
+        const float Sec=F/30.f;
+        const float Head=FMath::SmoothStep(0.f,3.8f,Sec);
+        const float Away=FMath::SmoothStep(5.2f,9.f,Sec);
+        LookYaw=-44*(1-Head)+Away*34;
+        LookPitch=-11*(1-Head)+Head*1.1f-Away*9;
+        const float Gas=FMath::SmoothStep(.35f,1.66f,Sec)*(.342f+Away*.236f);
+        const auto& Ship=StageMode->Sim.ships[Seat];
+        StageMode->Sim.keys[Seat]={0,0,Ship.p.x>200?.29f:0.f,Gas};
+        if(F%30==0)UE_LOG(LogTemp,Display,TEXT("HARBOR FLIGHT frame=%d x=%.1fm z=%.1fm hp=%.1f crashes=%d"),F,Ship.p.x,Ship.p.z,Ship.hp,Ship.crashes);
+        if(F>=270){FPlatformMisc::RequestExit(false);return;}
+        if(F>=0){
+            const auto Dir=FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()/TEXT("Meridian"));
+            if(!F)IFileManager::Get().MakeDirectory(*Dir,true);
+            FScreenshotRequest::RequestScreenshot(Dir/FString::Printf(TEXT("M%04d.png"),F),false,false,false);
         }
         return;
     }

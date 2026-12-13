@@ -371,7 +371,8 @@ void AApogeePilot::Cameras(float Dt){
     ViewPitch+=(Pitch-ViewPitch)*K;
     FRotator Rotation(ViewPitch,ViewYaw,0);
     FVector Pos=UnrealPos(S.p);
-    float Fov=First?102:Hero?46:68;
+    const bool Canal=Frame.world==apo::City&&!S.foot;
+    float Fov=First?102:Hero?46:Canal?74:68;
     if(First&&Models[Target].IsValid()){
         if(!ISS)Pos=Models[Target]->GetActorTransform().TransformPosition(Models[Target]->Eye());
     }else if(Rocket){
@@ -385,7 +386,9 @@ void AApogeePilot::Cameras(float Dt){
         FVector Offset=-Rotation.Vector()*Dist;
         if(Hero)Offset-=Rotation.RotateVector(FVector(0,Dist*.126f,0));
         else Offset.Z+=S.foot?50:Bike?95:243;
-        if(!Hero)Rotation.Pitch-=S.foot?6:6.5;
+        // Leave room for overhead traffic in the waterways, with the ship
+        // in the lower third and a level horizon independent of its bank.
+        if(!Hero)Rotation.Pitch-=S.foot?6:Canal?2.25:6.5;
         Pos=Origin+Offset;
         if(apo::surface(Frame.world)){
             for(int j=1;j<=16;j++){

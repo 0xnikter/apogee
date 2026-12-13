@@ -682,8 +682,238 @@ static bool Owns(const FKit& K, double X, double Y)
     const V D=V(X,Y,0)-K.Origin;
     return D.X>=-Span*.5 && D.X<Span*.5 && D.Y>=-Span*.5 && D.Y<Span*.5;
 }
+// At water level, sightlines and size cues matter more than the total number
+// of towers. The docks and viaduct sit in the approach cell of Port 0.
+static void MarketPalm(FKit& K,V P,double H,uint32 Seed)
+{
+    if(K.PhysicsOnly)return;
+    const V Crown=P+V(.34,.18,H);
+    K.Drum(P,0,.81,.82,.95,Paint(0xa78870),10,Concrete);
+    K.Drum(P,.78,.96,1.02,1.02,Paint(0xffd0a1,1,.26),10);
+    K.Pipe(P,Crown,.235,Paint(0x725542),8,Surface,.112);
+    FSeed R{Seed};
+    for(int Leaf=0;Leaf<13;++Leaf){
+        const double A=Leaf*2.4+R.Next()*.27, Reach=H*R.Range(.27,.53);
+        const V Tangent=Polar(1,A+Tau*.25);
+        const FColor LeafHue=Paint(Leaf%3?0x379b7f:0x7eb356,R.Range(.6,1.28),.012);
+        const double Slope=R.Range(-.33,.29);
+        auto Stem=[&](double T){return Crown+Polar(Reach*T,A,Reach*(T*Slope+.37*std::sin(T*3.35)));};
+        for(int J=0;J<6;++J){
+            const double T=J/6., U=T+.154;
+            const double Width=Reach*(.028+.126*std::sin(.4+T*2.74));
+            for(int Side:{-1,1}){
+                const V Edge=Tangent*(Side*Width)+Polar(.11*Reach,A,-Width*.63);
+                K.Panel(Surface,Stem(T),Stem(U),Stem(U)+Edge*.86,Stem(T)+Edge,LeafHue,V(0,0,1));
+            }
+        }
+    }
+}
+
+static void PortRail(FKit& K,V P,double Width,int Side)
+{
+    const FColor Metal=Paint(0x485763);
+    for(double Z:{.44,1.14})
+        K.Pipe(P+V(-Width*.5,0,Z),P+V(Width*.5,0,Z),.048,Metal,5,Surface,-1,false);
+    for(double X=-Width*.5;X<=Width*.5;X+=2.5){
+        K.Box(P+V(X,0,.56),V(.109,.13,1.2),Metal);
+        K.Box(P+V(X,-Side*.075,.9),V(.105,.058,.15),Paint(0xffb76b,1,.43));
+    }
+}
+
+// Rotunda with recessed glazing, ventilated fins, service core, layered
+// balconies, a projecting observation gallery and a perimeter service ring.
+static void Exchange(FKit& K,V P,int Side,int Index)
+{
+    const V Z(0,0,1);
+    const FColor Ivory=Paint(0xdac6a6), Hull=Paint(0x4c5c6e), Steel=Paint(0x243344);
+    const FColor Sun=Paint(0xff9a47,1,.78), Ice=Paint(0x6aeee6,1,.75);
+    const FColor Trim=Side<0?Sun:Ice, Tint=Side<0?Paint(0xb34624):Paint(0x217e87);
+    const double H=Index==0?37.:Index==1?50.:29.;
+    K.Drum(P,-3,8.5,11,10.38,Hull,24,Concrete);
+    K.Drum(P,8.5,H,9.42,8.94,Paint(0x345166),32,Glass);
+    K.Solid(P+Z*(H*.5),V(10.24,10.24,H*.5),true);
+    for(int I=0;I<36;++I){
+        const double A=I*Tau/36;
+        const V U=Polar(1,A),T(-U.Y,U.X,0);
+        const V B=P+U*9.68;
+        K.Box(B+Z*(H*.5+4),V(.78,.32,H-8),I%3?Hull:Ivory,Surface,A);
+        if(I%3==0)K.Box(B+U*.42+Z*(H*.5+4),V(.12,.157,H-11),Trim,Surface,A);
+        for(double Level=10.5;Level<H-3;Level+=4.65){
+            if((I+int(Level)*7+Index)%5<2)continue;
+            const V L=B+U*.07+Z*Level;
+            K.Panel(Surface,L+T*.18,L+T*1.41,L+T*1.41+Z*1.38,L+T*.18+Z*1.38,
+                Paint((I+Index)%4?0xffc991:0x6cdde5,1,.17),U);
+        }
+    }
+    for(double Level=9;Level<=H-2;Level+=4.65){
+        K.Drum(P,Level-.28,Level,10.31,10.76,Steel,36);
+        K.Drum(P,Level,Level+.36,10.76,10.73,Ivory,36);
+    }
+    for(double Level:{7.4,H-2.9}){
+        K.Drum(P,Level-1,Level,10.5,13.2,Tint,32);
+        K.Drum(P,Level,Level+.32,13.28,13.28,Trim,32);
+        K.Drum(P,Level+.32,Level+3.46,12.53,12.73,Paint(0x172b3b),32,Glass);
+        K.Drum(P,Level+3.46,Level+4.18,13.58,13.2,Ivory,32);
+        K.Solid(P+Z*(Level+1.6),V(13.15,13.15,2.52),true);
+        for(int I=0;I<40;++I){
+            const double A=Tau*I/40;
+            K.Box(P+Polar(12.88,A,Level+1.95),V(.34,.23,3.33),Hull,Surface,A);
+            if(I%4)K.Box(P+Polar(12.86,A+Tau/80,Level+1.22),V(.057,1.39,.33),I%3?Sun:Trim,Surface,A+Tau/80);
+        }
+    }
+    K.Drum(P,H+1,H+5.23,7.2,6.8,Hull,24,Concrete);
+    K.Drum(P,H+5.23,H+5.67,7.02,7.02,Trim,24);
+    K.Solid(P+Z*(H+3),V(7,7,2.7),true);
+    for(int J=-2;J<=2;++J){
+        const V T=P+V(J*1.92,0,H+5.45);
+        K.Drum(T,0,3.2,.64,.41,Steel,8);
+        K.Drum(T,3.2,8.45-std::abs(J)*1.3,.081,.052,Ivory,6);
+        K.Orb(T+Z*(8.45-std::abs(J)*1.3),V(.181,.184,.237),Sun,Surface,6,3);
+    }
+}
+
+static void Breakwater(FKit& K,int Side)
+{
+    const V Z(0,0,1);
+    const FColor Shell=Paint(0xb4b5aa), Lead=Paint(0x1d2b37), Trim=Paint(0xed6c2b);
+    const FColor Blue=Paint(0x69efff,1,.69), Gold=Paint(0xffbc68,1,.59);
+    for(int Block=0;Block<4;++Block){
+        const double X=54+Block*48;
+        // The eastern bank follows the return lane. The western bank
+        // follows the outbound route, leaving both autopilot paths clear.
+        const V Pier(X,Side<0?Channel(X)-40.:27.+X*.034,0);
+        const V Out(0,-Side,0);
+        const V Base=Pier-Out*10.4;
+        K.Box(Base+Z*1.22,V(47.96,21,3.4),Paint(0x767d80),Concrete);
+        K.Solid(Base+Z*1.22,V(24,10.48,1.72));
+        if(Block<3){
+            const V Rear=Base-Out*8.15;
+            Exchange(K,Rear,Side,(Block+(Side>0?1:0))%3);
+        }
+        // Overhanging promenade with a fender wall, patches of hazard
+        // striping, low bollards, guard rails and landing moorings.
+        K.Box(Pier+Z*2.93,V(48,2.53,.39),Shell,Concrete);
+        K.Box(Pier+Z*2.64+Out*1.16,V(47.95,.26,.18),Side<0?Gold:Blue);
+        for(int I=0;I<8;++I){
+            const V Q=Pier+V(-21+I*6,0,0);
+            K.Box(Q+Out*.36+Z*.7,V(.68,.82,3.5),Lead);
+            K.Box(Q+Out*.811+Z*1.87,V(.66,.09,.55),Trim);
+            K.Box(Q+Out*.84+Z*2.23,V(.65,.12,.17),Shell);
+            const V B=Q+Out*.5+Z*3.13;
+            K.Drum(B,0,.47,.23,.17,Lead,8);
+            K.Drum(B,.47,.57,.28,.28,Trim,8);
+        }
+        for(int End:{-1,1}){
+            const V Q=Pier+V(End*13,0,3.12);
+            PortRail(K,Q,20,Side);
+            if(Block<3)MarketPalm(K,Q-Out*2.48,6.35+End*.91,Hash(Block,End,530u));
+            const V Lamp=Q+V(End*3.25,0,0)-Out*.8;
+            K.Pipe(Lamp,Lamp+Z*6,.16,Lead,7,Surface,.078);
+            K.Pipe(Lamp+Z*6,Lamp+Z*6+Out*2,.085,Lead,5);
+            K.Box(Lamp+Z*5.93+Out*1.4,V(.26,1.4,.15),Gold);
+            K.Box(Lamp+Z*4.28+V(.52,0,0),V(.95,.12,2.53),End==1?Trim:Paint(0x038c96));
+            for(int I=0;I<3;++I)K.Box(Lamp+V(.5,0,3.67+.26*I)+Out*.071,V(.79-.14*I,.025,.085),Shell);
+        }
+        // Market counter and a fabric roof on tension stays.
+        for(int I=0;I<3&&Block<3;++I){
+            const V Q=Pier-Out*4.9+V((I-1)*6.12,0,2.97);
+            const FColor Cloth=(I+Block)%3==0?Paint(0xf26238):Paint(0xe4cba3);
+            K.Box(Q+Z*.5,V(5.5,1,1),Lead);
+            K.Box(Q+Z*1.13,V(5.68,1.07,.2),Gold);
+            const V R=Q+Z*3.38+Out*1.41, S=Q+Z*4.48-Out*1.95, L(3.02,0,0);
+            K.Panel(Surface,R-L,R+L,S+L,S-L,Cloth,Z);
+            K.Box(R-Z*.16,V(6,.12,.42),Cloth);
+            K.Solid(Q+Z*1.99,V(2.94,1.36,2.1));
+            for(int D:{-1,1})K.Pipe(Q+L*D+Out*1.4,R+L*D,.07,Shell,5);
+        }
+    }
+}
+
+// Single moving, articulated light-rail train, built once in local space.
+static void LineTrain(FKit& K)
+{
+    const auto Shell=Paint(0xe1dfd0),Glazing=Paint(0x102336), Signal=Paint(0xff7c37,1,.64);
+    for(int I=-1;I<=1;++I){
+        const V C(0,10.73*I,0);
+        K.Box(C,V(3.13,10.26,2.82),Shell);
+        K.Box(C+V(0,0,1.48),V(2.52,9,.36),Glazing);
+        K.Box(C+V(0,0,-1.45),V(2.61,10.55,.47),Glazing);
+        for(int D:{-1,1}){
+            K.Box(C+V(D*1.596,0,.285),V(.1,10.31,1.23),Glazing,Glass);
+            K.Box(C+V(D*1.581,0,-.61),V(.16,10.29,.21),Signal);
+            for(int N=-4;N<=4;++N){
+                K.Box(C+V(D*1.656,N*1.066,.28),V(.058,.747,.84),
+                    N==0?Glazing:Paint(N%3?0xffce96:0x98f1ff,1,.42));
+            }
+        }
+        if(I!=0){
+            K.Orb(C+V(0,I*4.97,-.21),V(1.58,2.05,1.23),Shell,Surface,16,8);
+            K.Orb(C+V(0,I*5.32,.37),V(1.52,1.54,.82),Glazing,Glass,16,8);
+            for(int D:{-1,1})K.Box(C+V(D*.9,I*6.37,-.43),V(.54,.54,.26),Signal);
+        }
+    }
+}
+
+static void RailCrossing(FKit& K,double X,double H,double Drift)
+{
+    const V Origin(X,Channel(X),H);
+    const FColor Girder=Paint(0x546179), Lining=Paint(0xccbe9e), Rail=Paint(0x192331);
+    const FColor Marker=Paint(0xff8736,1,.71), White=Paint(0x9fe5ef,1,.48);
+    const V Z(0,0,1);
+    auto Path=[&](double U){return Origin+V(Drift*U,112*U,0);};
+    const double Yaw=std::atan2(-Drift,112.);
+    const double Length=2*std::hypot(Drift,112.);
+    K.Box(Origin,V(9.45,Length,1.96),Girder,Concrete,Yaw);
+    K.Box(Origin+Z*1.13,V(10.7,Length,.37),Lining,Surface,Yaw);
+    for(int Side:{-1,1}){
+        const V Offset=Polar(Side,Yaw);
+        K.Box(Origin+Offset*4.78,V(.45,Length,1.84),Rail,Surface,Yaw);
+        K.Box(Origin+Offset*5.09+Z*.14,V(.25,Length,.28),Side==1?Marker:White,Surface,Yaw);
+        K.Box(Origin+Offset*1.02+Z*1.42,V(.29,Length,.29),Rail,Surface,Yaw);
+        K.Box(Origin+Offset*3.44-Z*.92,V(.44,Length,.62),Lining,Surface,Yaw);
+    }
+    for(int I=-16;I<=16;++I){
+        const V Q=Path(I/16.);
+        K.Box(Q-Z*1.21,V(9.87,.59,.78),Rail,Surface,Yaw);
+        K.Box(Q-Z*1.65,V(6.7,.25,.13),I%4?Lining:Marker,Surface,Yaw);
+        if(I<16){
+            const V End=Path((I+1)/16.);
+            K.Solid((Q+End)*.5,V(5.1+std::abs(Drift)/32.,3.52,1.72));
+        }
+    }
+    for(int Side:{-1,1}){
+        const V Q=Path(Side*.756)-Z*H;
+        K.Drum(Q,-2,4,7,6,Girder,12,Concrete);
+        K.Drum(Q,4,5,6.25,6.25,Marker,12);
+        K.Drum(Q,5,H-3,4,2.83,Lining,10,Concrete);
+        K.Solid(Q+Z*(H*.5),V(4.5,4.5,H*.5),true);
+        for(int D:{-1,1}){
+            const V End=Q+V(D*Drift*.2,D*22.4,H-1.42);
+            K.Pipe(Q+Z*(H*.59),End,2.43,Girder,8,Concrete,1.23);
+            K.SpanSolid(Q+Z*(H*.59),End,1.85);
+        }
+    }
+}
+
+static void MeridianExchange(FKit& K)
+{
+    for(int Side:{-1,1})Breakwater(K,Side);
+    RailCrossing(K,118,22,0);
+    RailCrossing(K,191,65,-34);
+    // A row of alternating lights just above the surface tells a pilot
+    // which part of the central channel is clear at a glance.
+    for(int I=0;I<13;++I)for(int Side:{-1,1}){
+        const double X=27+I*14;
+        const V Q(X,Channel(X)+Side*15.3,0);
+        K.Drum(Q,-.3,.63,.87,.61,Paint(0x1f3849),8);
+        K.Drum(Q,.63,.88,.62,.62,Paint(Side==1?0x59efcb:0xff7843,1,.98),8);
+        K.Drum(Q,.88,1.11,.45,.2,Paint(0xd5e1ed),8);
+    }
+}
+
 static void City(FKit& K, FSeed& Random)
 {
+    if(Owns(K,0,0))MeridianExchange(K);
     for (int32 I=0; I<4; ++I)
     {
         const double X=K.Origin.X+(I-1.5)*112.0;
@@ -1667,6 +1897,8 @@ struct FApogeeWorldState
     TArray<ApogeeLandscape::FSolid> Barriers;
     TArray<USceneComponent*> Fixed, Rotors, Traffic;
     USkyLightComponent* Sky=nullptr;
+    USceneComponent* Transit=nullptr;
+    double TrainY=0;
     UProceduralMeshComponent* Vista=nullptr;
     UProceduralMeshComponent* Stars=nullptr;
     int32 VistaX=0,VistaY=0;
@@ -1731,18 +1963,18 @@ struct FApogeeWorldState
             }
             else
             {
-                Air->SetRayleighScatteringScale(CitySky?.041f:.027f);
-                Air->SetMieScatteringScale(CitySky?.004f:.0063f);
+                Air->SetRayleighScatteringScale(CitySky?.033f:.027f);
+                Air->SetMieScatteringScale(CitySky?.0056f:.0063f);
             }
             Air->SetMieAnisotropy(.77f);
             Air->RegisterComponent();
         }
 
         auto* Sun=Install<UDirectionalLightComponent>(World);
-        Sun->SetRelativeRotation(FRotator(Wet?-62:Red?-19:CitySky?-12:-18,CitySky?-158:-161,0));
-        Sun->SetIntensity(Wet?3.7f:Red?5.8f:CitySky?4.7f:6.15f);
+        Sun->SetRelativeRotation(FRotator(Wet?-62:Red?-19:CitySky?-10:-18,CitySky?174:-161,0));
+        Sun->SetIntensity(Wet?3.7f:Red?5.8f:CitySky?8.7f:6.15f);
         Sun->SetLightColor(Wet?FLinearColor(.29f,.92f,1):Red?FLinearColor(1,.77f,.58f):
-            CitySky?FLinearColor(1,.7f,.63f):FLinearColor(1,.894f,.733f));
+            CitySky?FLinearColor(1,.656f,.415f):FLinearColor(1,.894f,.733f));
         Sun->SetAtmosphereSunLight(!Wet);
         Sun->SetLightSourceAngle(Red?.41f:Wet?4.1f:1.55f);
         Sun->SetCastShadows(true);
@@ -1751,17 +1983,17 @@ struct FApogeeWorldState
 
         auto* Fill=Install<UDirectionalLightComponent>(World);
         Fill->SetRelativeRotation(FRotator(-44,21,0));
-        Fill->SetIntensity(Wet?.81f:Red?.49f:.79f);
+        Fill->SetIntensity(Wet?.81f:Red?.49f:CitySky?1.27f:.79f);
         Fill->SetLightColor(Wet?FLinearColor(.11f,.58f,1):Red?FLinearColor(.88f,.56f,.44f):FLinearColor(.46f,.65f,1));
         Fill->SetAtmosphereSunLight(false);
         Fill->SetCastShadows(false);
         Fill->RegisterComponent();
 
         auto* Mist=Install<UExponentialHeightFogComponent>(World);
-        Mist->SetFogDensity(Wet?.046f:Red?.0045f:CitySky?.017f:.013f);
+        Mist->SetFogDensity(Wet?.046f:Red?.0045f:CitySky?.015f:.013f);
         Mist->SetFogHeightFalloff(Wet?.052f:.125f);
         Mist->SetFogInscatteringColor(Wet?FLinearColor(.011f,.198f,.252f):Red?FLinearColor(.48f,.157f,.073f):
-            CitySky?FLinearColor(.147f,.162f,.32f):FLinearColor(.49f,.331f,.255f));
+            CitySky?FLinearColor(.175f,.122f,.197f):FLinearColor(.49f,.331f,.255f));
         Mist->SetVolumetricFog(true);
         Mist->SetVolumetricFogDistance(Wet?47000.f:73000.f);
         Mist->SetVolumetricFogAlbedo(Wet?FColor(52,192,209):Red?FColor(214,129,83):FColor(230,220,210));
@@ -1866,6 +2098,13 @@ void AApogeeWorld::Build(int32 Biome)
         WaterPlane(Sea,Biome==Pelagos);
         State.Fixed.Add(Upload(this,Sea,TerrainMaterials,false));
     }
+    if (Biome==Meridian)
+    {
+        FKit Train(V(0,0,0));
+        LineTrain(Train);
+        State.Transit=Upload(this,Train,TerrainMaterials);
+        State.Fixed.Add(State.Transit);
+    }
     if (Biome==Mars)
     {
         FKit Firmament(V(0,0,0));
@@ -1909,6 +2148,10 @@ bool AApogeeWorld::Obstructed(FVector Location,float Radius) const
     const V P=(Location-GetActorLocation())/Unit;
     const double R=std::max(0.f,Radius)/Unit;
     if (WorldState->Biome==Pelagos && P.Z+R>=WaterRoof) return true;
+    if (WorldState->Transit && std::abs(P.X-118)<R+1.7){
+        const FSolid Car{V(118,WorldState->TrainY,25.25),V(1.7,17.4,1.66),0};
+        if(Car.Touches(P,R))return true;
+    }
     for (const FSolid& Obstacle:WorldState->Barriers)
         if (Obstacle.Touches(P,R)) return true;
     // A cantilever or bridge may extend across the source cell boundary.
@@ -1928,6 +2171,11 @@ void AApogeeWorld::Stream(FVector Location,float Seconds)
     auto& State=*WorldState;
     const V P=(Location-GetActorLocation())/Unit;
     const int32 X=int32(std::floor(P.X/Span+.5)),Y=int32(std::floor(P.Y/Span+.5));
+    if (State.Transit)
+    {
+        State.TrainY=Channel(118)+88.*std::sin((Seconds-3.)*.244);
+        State.Transit->SetRelativeLocation(V(118,State.TrainY,25.25)*Unit);
+    }
     if (State.Stars) State.Stars->SetRelativeLocation(P*Unit);
     if (!State.Vista || X!=State.VistaX || Y!=State.VistaY)
     {
