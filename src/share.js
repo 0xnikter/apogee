@@ -1,3 +1,8 @@
+export const creatorLink = `<a class="creatorLink" href="https://x.com/0xnick__" target="_blank" rel="noopener noreferrer" aria-label="Follow @0xnick__ on X" title="Follow @0xnick__ on X">
+  <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M18.8 2h3.4l-7.5 8.6L23.5 22h-6.9l-5.4-7.1L5 22H1.5l8-9.2L1 2h7.1l4.8 6.4zM17.6 20h1.9L7.1 3.9H5.2z" fill-rule="evenodd"/></svg>
+  <span>Follow</span> @0xnick__
+</a>`;
+
 // Invitations contain a route only. Session IDs, guest keys and tracking
 // parameters must never be copied from the current URL into a post.
 export function gameLink({ room, sector, world, live, night } = {}) {

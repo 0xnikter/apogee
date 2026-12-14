@@ -1,3 +1,4 @@
+import { creatorLink } from "./share.js";
 import { dress } from "./hangar.js";
 import { relayScreen } from "./relay.js";
 import { trails } from "./trails.js";
@@ -383,7 +384,8 @@ export function flight(opts) {
             match.snap.live.waiting +
             " waiting. The longest-serving pilots rotate out first.</p>"
           : "") +
-        "<p>First to 10 kills or the leader at 3 minutes wins. Fewer deaths break ties.</p>",
+        "<p>First to 10 kills or the leader at 3 minutes wins. Fewer deaths break ties.</p>" +
+        creatorLink,
     );
     call("pastRound", () => clips.library(true));
   }
@@ -1074,7 +1076,8 @@ export function flight(opts) {
             (!practice
               ? '<button id="inviteAgain">Invite friends</button>'
               : "") +
-            "</div>";
+            "</div>" +
+            creatorLink;
           call("postRound", () => clips.library(true));
           call("inviteAgain", () =>
             inviteFriend(broadcast ? "@LIVE" : first.room),

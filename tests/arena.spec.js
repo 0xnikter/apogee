@@ -9,6 +9,10 @@ test("hangar, tuning, bot match, tactical map and cockpit", async ({
   const view = (value) =>
     expect(page.locator("body")).toHaveAttribute("data-view", value);
   await view("lobby");
+  const creator = page.getByRole("link", { name: "Follow @0xnick__ on X" });
+  await expect(creator).toBeVisible();
+  await expect(creator).toHaveAttribute("href", "https://x.com/0xnick__");
+  await expect(creator).toHaveAttribute("target", "_blank");
   await click("shipNext");
   await page.click('[data-tune="speed"]');
   await page.click('[data-paint="#21c2c7"]');
@@ -19,6 +23,7 @@ test("hangar, tuning, bot match, tactical map and cockpit", async ({
   await page.click('[data-area="eclipse"]');
   await click("training");
   await view("battle");
+  await expect(creator).toHaveCount(0);
   await expect(page.locator("#remaining")).toContainText(":", {
     timeout: 12000,
   });
@@ -33,6 +38,7 @@ test("hangar, tuning, bot match, tactical map and cockpit", async ({
   await expect(page.locator("body")).not.toHaveClass(/cinema/);
   await click("pilots");
   await expect(page.locator(".scorelist")).toContainText("BOT");
+  await expect(creator).toBeVisible();
   await click("close");
   await page.keyboard.press("Escape");
   await click("goHome");

@@ -336,8 +336,7 @@
   margin-top: 11px;
 }
 .underCta button,
-#cinema,
-.made {
+#cinema {
   color: #bdcce1;
   font-size: clamp(12px, 1vw, 16px);
   height: 30px;
@@ -347,19 +346,47 @@
 #cinema svg {
   width: 1.23em;
 }
-#cinema,
-.made {
+.hangarLinks {
   position: absolute;
-  right: var(--side);
-  bottom: var(--sp);
-  text-decoration: none;
-}
-#cinema {
-  right: calc(var(--side) + 10em);
-}
-.made {
+  right: max(var(--side), env(safe-area-inset-right));
+  bottom: max(var(--sp), env(safe-area-inset-bottom));
   display: flex;
   align-items: center;
+  gap: 22px;
+}
+.creatorLink {
+  display: inline-flex;
+  gap: .32em;
+  justify-content: center;
+  align-items: center;
+  height: 38px;
+  padding: 0 15px;
+  font: 720 clamp(13px, 1vw, 16px) Body, sans-serif;
+  text-decoration: none;
+  white-space: nowrap;
+  color: #fff;
+  background: #101c2de6;
+  border: 1px solid #cfe7ff59;
+  border-radius: 999px;
+  transition: background .18s, border-color .18s;
+}
+.creatorLink svg {
+  height: 1.05em;
+  width: 1.05em;
+  margin-right: .25em;
+}
+.creatorLink:is(:hover, :focus-visible) {
+  background: #27394b;
+  border-color: #fff;
+}
+.creatorLink:focus-visible {
+  outline: 2px solid #ff935a;
+  outline-offset: 3px;
+}
+#report .creatorLink, #modal .scorelist ~ .creatorLink {
+  display: flex;
+  margin: 12px auto 0;
+  width: fit-content;
 }
 body[data-view="lobby"]:not(.cinema):not(.editing) #population {
   display: flex !important;
@@ -606,9 +633,8 @@ body[data-view="lobby"]:not(.cinema):not(.editing) #population {
   .underCta {
     margin-top: 0.7vh;
   }
-  #cinema {
-    bottom: var(--sp);
-    right: calc(6vw + 90px);
+  .hangarLinks {
+    gap: 12px;
   }
   #cinema span {
     display: none;
@@ -618,8 +644,10 @@ body[data-view="lobby"]:not(.cinema):not(.editing) #population {
     font-size: 11px;
     bottom: calc(var(--sp) + 6px);
   }
-  .made {
-    font-size: 11px;
+  .hangarLinks .creatorLink {
+    height: var(--foot-height);
+    padding: 0 10px;
+    font-size: 12px;
   }
 }
 @media (max-height: 700px) and (max-aspect-ratio: 97/100) {
@@ -632,14 +660,6 @@ body[data-view="lobby"]:not(.cinema):not(.editing) #population {
   #paints {
     margin-top: 0.8vh;
   }
-  .made,
-  #cinema,
-  body[data-view="lobby"]:not(.cinema):not(.editing) #population {
-    bottom: 4px;
-  }
-  body[data-view="lobby"]:not(.cinema):not(.editing) #population {
-    bottom: 10px;
-  }
 }
 @media (min-aspect-ratio: 97/100) and (max-height: 640px) {
   #bridge {
@@ -650,7 +670,6 @@ body[data-view="lobby"]:not(.cinema):not(.editing) #population {
   #modes svg,
   #rating,
   #screen,
-  .made,
   #silence,
   #account svg {
     display: none;
@@ -708,9 +727,17 @@ body[data-view="lobby"]:not(.cinema):not(.editing) #population {
     right: 3vw;
     bottom: 3%;
   }
-  #cinema {
-    right: 3vw;
-    bottom: 12%;
+  .hangarLinks {
+    bottom: max(8%, 35px);
+    gap: 16px;
+  }
+  .hangarLinks .creatorLink {
+    height: 31px;
+    padding: 0 10px;
+    font-size: 12px;
+  }
+  #cinema span {
+    display: none;
   }
 }
 @media (max-width: 620px) and (orientation: landscape) {
@@ -1887,14 +1914,21 @@ body:is([data-view="battle"], [data-view="surface"]) #flight {
 #worldRail small{font:500 11px Mono;color:#dfeafa;padding-top:3px}
 #dusk{background:linear-gradient(90deg,#030916ed 0%,#08111db8 20%,#04091434 46%,transparent 62%),linear-gradient(0deg,#02050be0,transparent 32%,transparent 77%,#030917a1)}
 @media(max-aspect-ratio:97/100){
- #worldRail{right:50%;transform:translateX(50%);bottom:6%;width:var(--pane);gap:7px}
+ body[data-view="lobby"] {
+   --foot-offset: max(5px, env(safe-area-inset-bottom));
+   --foot-height: clamp(30px, 4.3vh, 38px);
+   --world-offset: calc(var(--foot-height) + var(--foot-offset) + 6px);
+   --boarding-offset: calc(var(--world-offset) + clamp(34px,5.2vh,58px) + 6px);
+ }
+ #worldRail{right:50%;transform:translateX(50%);bottom:var(--world-offset);width:var(--pane);gap:7px}
  #worldRail>strong,#worldRail small{display:none}
  #worldRail button{flex:1;align-items:center;justify-content:center;min-width:0;height:clamp(34px,5.2vh,58px);padding:0 3px;border-radius:8px;background:linear-gradient(#05091747,#040918a8),var(--still) center/cover}
  #worldRail span{font-size:clamp(10px,2.75vw,14px)}
  #dusk{background:linear-gradient(0deg,#020711 0%,#07111ddc 40%,transparent 64%,transparent 76%,#030814da 99%)}
- #boarding{bottom:12.4%}
- #cinema,.made,body[data-view="lobby"]:not(.cinema):not(.editing) #population{bottom:1.75%}
- #selection{bottom:max(28.6%,calc(12.4% + 118px))}
+ #boarding{bottom:var(--boarding-offset)}
+ .hangarLinks{bottom:var(--foot-offset)}
+ body[data-view="lobby"]:not(.cinema):not(.editing) #population{bottom:calc(var(--foot-offset) + var(--foot-height) / 2 - 7px)}
+ #selection{bottom:calc(var(--boarding-offset) + max(16.2vh,118px))}
 }
 @media(min-aspect-ratio:97/100) and (max-width:980px){
  #worldRail{right:3.6%;gap:5px}
@@ -1902,7 +1936,18 @@ body:is([data-view="battle"], [data-view="surface"]) #flight {
  #worldRail small{display:none}
  #worldRail span{font-size:1.23vw}
 }
+@media(min-aspect-ratio:97/100) and (max-height:640px){
+ #worldRail{bottom:calc(8% + 44px)}
+}
 @media(max-height:550px){#worldRail{display:none}}
+@media(max-width:385px) {
+ .hangarLinks .creatorLink span {display:none}
+}
+@media(max-width:355px) {
+ .hangarLinks{gap:7px}
+ .hangarLinks .creatorLink{padding:0 7px;font-size:11px}
+ body[data-view="lobby"] #population{gap:4px}
+}
 
 #bridge.atShop > :not(#pitCrew){display:none!important}
 #pitCrew{display:flex;align-items:center;gap:12px;position:absolute;left:50%;bottom:8%;transform:translateX(-50%);padding:14px 16px 14px 23px;border:1px solid #fcdfbf4a;background:linear-gradient(120deg,#0e121bea,#111923dd);box-shadow:0 12px 70px #08080b80;border-radius:20px;backdrop-filter:blur(16px);pointer-events:auto}

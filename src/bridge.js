@@ -1,5 +1,5 @@
 import { createReel, inviteActions, wireInvite } from "./reel.js";
-import { gameLink } from "./share.js";
+import { creatorLink, gameLink } from "./share.js";
 import * as T from "three";
 import {
   createElement,
@@ -395,8 +395,10 @@ export function createBridge({
       )
       .join("")}
     </nav>
-    <button id="cinema" title="Cinematic mode (H)">${ic(ScanLine)}<span>Cinema</span></button>
-    <a class="made" href="https://x.com/0xnick__" target="_blank" rel="noopener noreferrer">@0xnick__</a>
+    <div class="hangarLinks">
+    <button id="cinema" aria-label="Cinematic mode (H)" title="Cinematic mode (H)">${ic(ScanLine)}<span>Cinema</span></button>
+    ${creatorLink}
+    </div>
     `;
     reel.notify();
     on("recaps", () => reel.library(true));
