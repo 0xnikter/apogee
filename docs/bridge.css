@@ -354,7 +354,16 @@
   align-items: center;
   gap: 22px;
 }
-.creatorLink {
+.projectLinks {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.projectLinks .repoLink svg {
+  color: #ffd17c;
+}
+.projectLinks a {
   display: inline-flex;
   gap: .32em;
   justify-content: center;
@@ -370,23 +379,27 @@
   border-radius: 999px;
   transition: background .18s, border-color .18s;
 }
-.creatorLink svg {
+.projectLinks a svg {
   height: 1.05em;
   width: 1.05em;
   margin-right: .25em;
 }
-.creatorLink:is(:hover, :focus-visible) {
+.projectLinks a:is(:hover, :focus-visible) {
   background: #27394b;
   border-color: #fff;
 }
-.creatorLink:focus-visible {
+.projectLinks a:focus-visible {
   outline: 2px solid #ff935a;
   outline-offset: 3px;
 }
-#report .creatorLink, #modal .scorelist ~ .creatorLink {
-  display: flex;
+#report .projectLinks, #modal .projectLinks {
   margin: 12px auto 0;
-  width: fit-content;
+  flex-wrap: wrap;
+}
+#report .projectLinks a, #modal .projectLinks a {
+  font-size: 13px;
+  padding: 0 10px;
+  height: 34px;
 }
 body[data-view="lobby"]:not(.cinema):not(.editing) #population {
   display: flex !important;
@@ -644,7 +657,7 @@ body[data-view="lobby"]:not(.cinema):not(.editing) #population {
     font-size: 11px;
     bottom: calc(var(--sp) + 6px);
   }
-  .hangarLinks .creatorLink {
+  .hangarLinks .projectLinks a {
     height: var(--foot-height);
     padding: 0 10px;
     font-size: 12px;
@@ -731,7 +744,7 @@ body[data-view="lobby"]:not(.cinema):not(.editing) #population {
     bottom: max(8%, 35px);
     gap: 16px;
   }
-  .hangarLinks .creatorLink {
+  .hangarLinks .projectLinks a {
     height: 31px;
     padding: 0 10px;
     font-size: 12px;
@@ -1940,13 +1953,31 @@ body:is([data-view="battle"], [data-view="surface"]) #flight {
  #worldRail{bottom:calc(8% + 44px)}
 }
 @media(max-height:550px){#worldRail{display:none}}
-@media(max-width:385px) {
- .hangarLinks .creatorLink span {display:none}
+@media (max-width: 540px), (min-aspect-ratio: 97/100) and (max-width: 740px) {
+  .hangarLinks .projectLinks a span { display: none; }
+  .hangarLinks { gap: 9px; }
 }
-@media(max-width:355px) {
- .hangarLinks{gap:7px}
- .hangarLinks .creatorLink{padding:0 7px;font-size:11px}
- body[data-view="lobby"] #population{gap:4px}
+@media (min-width: 390px) and (max-width: 540px) and (max-aspect-ratio: 97/100) {
+  .hangarLinks .projectLinks .repoLink span { display: inline; }
+  .hangarLinks .projectLinks a { padding: 0 7px; }
+}
+@media (max-width: 480px) and (max-aspect-ratio: 97/100) {
+  body[data-view="lobby"]:not(.cinema):not(.editing) #population {
+    bottom: var(--foot-offset);
+    height: var(--foot-height);
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 1px;
+    line-height: 1.15;
+  }
+  body[data-view="lobby"] #population > i { display: none; }
+  body[data-view="lobby"] #population > span:last-child { padding-left: 6px; }
+}
+@media (max-width: 355px) {
+  .projectLinks, .hangarLinks { gap: 5px; }
+  .hangarLinks .projectLinks a { padding: 0 6px; font-size: 11px; }
+  #report .projectLinks a span, #modal .projectLinks a span { display: none; }
 }
 
 #bridge.atShop > :not(#pitCrew){display:none!important}

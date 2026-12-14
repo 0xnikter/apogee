@@ -1,4 +1,4 @@
-import { creatorLink } from "./share.js";
+import { projectLinks } from "./share.js";
 import { dress } from "./hangar.js";
 import { relayScreen } from "./relay.js";
 import { trails } from "./trails.js";
@@ -385,7 +385,7 @@ export function flight(opts) {
             " waiting. The longest-serving pilots rotate out first.</p>"
           : "") +
         "<p>First to 10 kills or the leader at 3 minutes wins. Fewer deaths break ties.</p>" +
-        creatorLink,
+        projectLinks,
     );
     call("pastRound", () => clips.library(true));
   }
@@ -652,7 +652,7 @@ export function flight(opts) {
       ${clips.available ? '<button class="option" id="recordMenu">' + (clips.recording() ? "Stop and review clips" : "Record highlights") + " " + ic(Video) + "</button><small>12-second clips stay in this tab. The camera button or T stops recording.</small>" : ""}
       ${clips.has() ? '<button class="option" id="recentClips">Flight highlights ' + ic(ArrowRight) + "</button>" : ""}
       <button class="option" id="openPrefs">Settings ${ic(Settings)}</button>
-      <button class="option" id="goHome">Leave for hangar ${ic(ArrowRight)}</button></div>`,
+      <button class="option" id="goHome">Leave for hangar ${ic(ArrowRight)}</button></div>${projectLinks}`,
     );
     call("flyby", () => {
       followCamera();
@@ -1077,7 +1077,7 @@ export function flight(opts) {
               ? '<button id="inviteAgain">Invite friends</button>'
               : "") +
             "</div>" +
-            creatorLink;
+            projectLinks;
           call("postRound", () => clips.library(true));
           call("inviteAgain", () =>
             inviteFriend(broadcast ? "@LIVE" : first.room),

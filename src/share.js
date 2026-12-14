@@ -1,7 +1,13 @@
-export const creatorLink = `<a class="creatorLink" href="https://x.com/0xnick__" target="_blank" rel="noopener noreferrer" aria-label="Follow @0xnick__ on X" title="Follow @0xnick__ on X">
-  <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M18.8 2h3.4l-7.5 8.6L23.5 22h-6.9l-5.4-7.1L5 22H1.5l8-9.2L1 2h7.1l4.8 6.4zM17.6 20h1.9L7.1 3.9H5.2z" fill-rule="evenodd"/></svg>
-  <span>Follow</span> @0xnick__
-</a>`;
+export const projectLinks = `<div class="projectLinks">
+  <a class="creatorLink" href="https://x.com/0xnick__" target="_blank" rel="noopener noreferrer" aria-label="Follow @0xnick__ on X" title="Follow @0xnick__ on X">
+    <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M18.8 2h3.4l-7.5 8.6L23.5 22h-6.9l-5.4-7.1L5 22H1.5l8-9.2L1 2h7.1l4.8 6.4zM17.6 20h1.9L7.1 3.9H5.2z" fill-rule="evenodd"/></svg>
+    <span>Follow</span> @0xnick__
+  </a>
+  <a class="repoLink" href="https://github.com/0xnikter/apogee" target="_blank" rel="noopener noreferrer" aria-label="Star Apogee on GitHub" title="Star Apogee on GitHub">
+    <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M12 1.5 15.3 8.3 22.8 9.4 17.4 14.7 18.7 22.2 12 18.7 5.3 22.2 6.6 14.7 1.2 9.4 8.7 8.3Z"/></svg>
+    <span>Star on</span> GitHub
+  </a>
+</div>`;
 
 // Invitations contain a route only. Session IDs, guest keys and tracking
 // parameters must never be copied from the current URL into a post.

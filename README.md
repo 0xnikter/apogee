@@ -1,6 +1,6 @@
 # APOGEE
 
-A browser spaceflight game in English, built with Three.js, WebGL 2 and Web Audio. [Play on GitHub Pages](https://0xnikter.github.io/apogee/) or [open the Vercel build](https://apogee-sim.vercel.app/).
+A browser spaceflight game in English, built with Three.js, WebGL 2 and Web Audio. [Play on GitHub Pages](https://0xnikter.github.io/apogee/) or [open the Vercel build](https://apogee-sim.vercel.app/). [Follow @0xnick__ on X](https://x.com/0xnick__).
 
 ## Unreal Engine edition
 

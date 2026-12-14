@@ -10,6 +10,10 @@ test("hangar, tuning, bot match, tactical map and cockpit", async ({
     expect(page.locator("body")).toHaveAttribute("data-view", value);
   await view("lobby");
   const creator = page.getByRole("link", { name: "Follow @0xnick__ on X" });
+  const repo = page.getByRole("link", { name: "Star Apogee on GitHub" });
+  await expect(repo).toBeVisible();
+  await expect(repo).toHaveAttribute("href", "https://github.com/0xnikter/apogee");
+  await expect(repo).toHaveAttribute("target", "_blank");
   await expect(creator).toBeVisible();
   await expect(creator).toHaveAttribute("href", "https://x.com/0xnick__");
   await expect(creator).toHaveAttribute("target", "_blank");
@@ -24,6 +28,7 @@ test("hangar, tuning, bot match, tactical map and cockpit", async ({
   await click("training");
   await view("battle");
   await expect(creator).toHaveCount(0);
+  await expect(repo).toHaveCount(0);
   await expect(page.locator("#remaining")).toContainText(":", {
     timeout: 12000,
   });
@@ -39,8 +44,11 @@ test("hangar, tuning, bot match, tactical map and cockpit", async ({
   await click("pilots");
   await expect(page.locator(".scorelist")).toContainText("BOT");
   await expect(creator).toBeVisible();
+  await expect(repo).toBeVisible();
   await click("close");
   await page.keyboard.press("Escape");
+  await expect(creator).toBeVisible();
+  await expect(repo).toBeVisible();
   await click("goHome");
   await view("lobby");
   expect(problems).toEqual([]);

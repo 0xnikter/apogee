@@ -1,5 +1,5 @@
 import { createReel, inviteActions, wireInvite } from "./reel.js";
-import { creatorLink, gameLink } from "./share.js";
+import { projectLinks, gameLink } from "./share.js";
 import * as T from "three";
 import {
   createElement,
@@ -397,7 +397,7 @@ export function createBridge({
     </nav>
     <div class="hangarLinks">
     <button id="cinema" aria-label="Cinematic mode (H)" title="Cinematic mode (H)">${ic(ScanLine)}<span>Cinema</span></button>
-    ${creatorLink}
+    ${projectLinks}
     </div>
     `;
     reel.notify();
